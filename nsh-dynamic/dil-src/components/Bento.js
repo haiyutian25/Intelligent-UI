@@ -288,7 +288,7 @@ __registerDilComponent("Bento", function (DIL, GenUI, __dil) {
         "card",
         {
           size: "full",
-          padding: 0,
+          padding: 2,
         },
         /* @__PURE__ */ __dil.jsx(
           "grid",

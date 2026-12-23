@@ -8063,14 +8063,20 @@ function createDilRuntime(env, Sval) {
 			return node;
 		}
 		if (tag === "grid" || tag === "grid-item") {
-			const node = __dilCreateView(tag === "grid" ? "row" : "col", props, function(style) {
+			const node = __dilCreateView(tag, props, function(style) {
 				if (tag === "grid") {
+					style.display = "grid";
 					style.width = props.width !== void 0 ? __dilSize(props.width) : "100%";
-					style.flexWrap = "wrap";
+					const columns = props.columns !== void 0 ? props.columns : props.cols;
+					if (typeof columns === "number" && columns > 0) style.gridTemplateColumns = "repeat(" + Math.round(columns) + ", minmax(0, 1fr))";
+					else if (typeof columns === "string" && columns) style.gridTemplateColumns = columns;
+					else if (!style.gridTemplateColumns) style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
 					if (style.gap === void 0) style.gap = 2;
 				} else {
-					if (props.columns && typeof props.columns === "number") style.flexBasis = String(100 / props.columns) + "%";
 					style.minWidth = 0;
+					const span = props.colSpan !== void 0 ? props.colSpan : props.span !== void 0 ? props.span : props.gridColumn;
+					if (typeof span === "number" && span > 0) style.gridColumn = "span " + Math.round(span);
+					else if (typeof span === "string" && span) style.gridColumn = span;
 				}
 			});
 			__dilAttachChildren(node, props.children, tag);
@@ -9030,6 +9036,7 @@ function createDilRuntime(env, Sval) {
 			index: 0
 		};
 		let result;
+		let failed = false;
 		try {
 			result = vnode.comp(__dilAdaptProps(vnode.props));
 		} catch (error) {
@@ -9055,11 +9062,16 @@ function createDilRuntime(env, Sval) {
 			append(message, text("组件 " + vnode.name + " 渲染失败：" + (error && error.message ? error.message : String(error))));
 			append(node, message);
 			result = node;
+			failed = true;
 		} finally {
 			__dilHookCtx = prevCtx;
 			__dilFrames.pop();
 		}
 		__dilFlushEffects(inst);
+		if (failed) {
+			result.__dilRawNode = true;
+			return result;
+		}
 		return __dilToNodes(result, null);
 	}
 	function __dilToNodes(value, parentTag) {
@@ -9068,6 +9080,10 @@ function createDilRuntime(env, Sval) {
 			if (item === void 0 || item === null || typeof item === "boolean") return;
 			if (Array.isArray(item)) {
 				for (const entry of item) add(entry);
+				return;
+			}
+			if (item.__dilRawNode) {
+				out.push(item);
 				return;
 			}
 			if (item.__dilVNode) {
@@ -9093,6 +9109,10 @@ function createDilRuntime(env, Sval) {
 					append(textNode, text(String(item)));
 					out.push(textNode);
 				} else out.push(__dilPlainText(String(item)));
+				return;
+			}
+			if (item && typeof item === "object") {
+				out.push(item);
 				return;
 			}
 		}
@@ -9133,43 +9153,6 @@ function createDilRuntime(env, Sval) {
 		const normalized = props && typeof props === "object" ? props : {};
 		return __dilJSX.jsx(tag, normalized, ...children);
 	}
-	__registerDilComponent("ActionButton", function(DIL, GenUI, __dil) {
-		return (function() {
-			function ActionButton({ variant, style = "icon", revealOnHover = false }) {
-				const isMobile = DIL.useIsMobile();
-				if (variant !== "share" || !["icon", "icon-text"].includes(style)) return null;
-				const label = "Share";
-				const onClick = () => {};
-				if (style === "icon-text") return /* @__PURE__ */ __dil.jsx("button", {
-					color: "secondary",
-					size: "sm",
-					variant: "soft",
-					onClick
-				}, /* @__PURE__ */ __dil.jsx("icon", {
-					name: "share",
-					size: "sm"
-				}), label);
-				return /* @__PURE__ */ __dil.jsx("pressable", {
-					align: "center",
-					ariaLabel: label,
-					justify: "center",
-					minSize: 32,
-					onClick,
-					revealOnHover: revealOnHover && !isMobile,
-					padding: 0,
-					radius: "full",
-					size: 32,
-					tooltip: label,
-					variant: "ghost"
-				}, /* @__PURE__ */ __dil.jsx("icon", {
-					color: "secondary",
-					name: "share",
-					size: "sm"
-				}));
-			}
-			return ActionButton;
-		})();
-	});
 	__registerDilComponent("ArticlePreview", function(DIL, GenUI, __dil) {
 		return (function() {
 			function hasImageSource(image) {
@@ -10750,7 +10733,7 @@ function createDilRuntime(env, Sval) {
 				const larger = DIL.useBreakpoint("md");
 				return /* @__PURE__ */ __dil.jsx("card", {
 					size: "full",
-					padding: 0
+					padding: 2
 				}, /* @__PURE__ */ __dil.jsx("grid", {
 					columns: wide ? 2 : 1,
 					gap: 1
@@ -16168,125 +16151,6 @@ function createDilRuntime(env, Sval) {
 				return /* @__PURE__ */ __dil.jsx(OpenDetailView, { state });
 			}
 			return OpenDetailWidget;
-		})();
-	});
-	__registerDilComponent("OpenaiWidget", function(DIL, GenUI, __dil) {
-		return (function() {
-			function useResolvedComponentResult(componentName, props) {
-				const opGenui = DIL.useAppData((appData) => appData.opGenui);
-				if (props.__state !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: props.__state
-				};
-				const key = componentDataKey(componentName, props);
-				const result = (typeof props.__resolutionId === "string" ? opGenui?.componentResults?.[props.__resolutionId] : void 0) ?? opGenui?.componentResults?.[key];
-				if (isComponentResultEnvelope(result)) {
-					if (result.status === "pending") return {
-						status: "pending",
-						resolutionComplete: false,
-						state: void 0
-					};
-					return result.status === "resolved" ? {
-						status: "resolved",
-						resolutionComplete: true,
-						state: result.state
-					} : {
-						status: "failed",
-						resolutionComplete: true,
-						state: void 0
-					};
-				}
-				const legacyState = opGenui?.componentData?.[key];
-				if (legacyState !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: legacyState
-				};
-				if (opGenui?.componentResults !== void 0) return {
-					status: "failed",
-					resolutionComplete: true,
-					state: void 0
-				};
-				if (opGenui?.componentData !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: void 0
-				};
-				return {
-					status: "pending",
-					resolutionComplete: false,
-					state: void 0
-				};
-			}
-			function isComponentResultEnvelope(value) {
-				if (typeof value !== "object" || value == null || Array.isArray(value)) return false;
-				const result = value;
-				if (result.status === "pending") return true;
-				if (result.status === "resolved") return typeof result.state === "object" && result.state != null && !Array.isArray(result.state);
-				return result.status === "failed" && (result.code === "component_unavailable" || result.code === "tool_failed" || result.code === "invalid_tool_result") && typeof result.retryable === "boolean";
-			}
-			function componentDataKey(componentName, props) {
-				return JSON.stringify([componentName, normalizeComponentProps(props)]);
-			}
-			function normalizeComponentProps(props) {
-				const normalized = {};
-				for (const key of Object.keys(props).sort()) {
-					if (key === "__resolutionId" || key === "__state" || key === "children" || key === "fallback") continue;
-					const value = normalizeComponentValue(props[key]);
-					if (value !== void 0) normalized[key] = value;
-				}
-				return normalized;
-			}
-			function normalizeComponentValue(value) {
-				if (value === null || typeof value === "boolean" || typeof value === "number" || typeof value === "string") return value;
-				if (Array.isArray(value)) return value.map(normalizeComponentValue);
-				if (typeof value === "object") {
-					const normalized = {};
-					for (const key of Object.keys(value).sort()) {
-						const nestedValue = normalizeComponentValue(value[key]);
-						if (nestedValue !== void 0) normalized[key] = nestedValue;
-					}
-					return normalized;
-				}
-			}
-			function OpenaiWidget(props) {
-				const { resolutionComplete, state } = useResolvedComponentResult("OpenaiWidget", props);
-				if (!state) return resolutionComplete ? props.fallback ?? null : /* @__PURE__ */ __dil.jsx("loading-block", {
-					width: 320,
-					height: 260
-				});
-				return /* @__PURE__ */ __dil.jsx("card", { size: "sm" }, /* @__PURE__ */ __dil.jsx("col", {
-					align: "center",
-					gap: 3,
-					padding: {
-						top: 5,
-						bottom: 4
-					}
-				}, /* @__PURE__ */ __dil.jsx("box", { background: "surface-elevated-secondary" }, /* @__PURE__ */ __dil.jsx("image", {
-					src: state.image,
-					alt: "OpenAI logo",
-					fit: "contain",
-					width: 260,
-					height: 70
-				})), /* @__PURE__ */ __dil.jsx("col", {
-					align: "center",
-					gap: 1
-				}, /* @__PURE__ */ __dil.jsx("title", { size: "md" }, state.name), /* @__PURE__ */ __dil.jsx("text", {
-					color: "secondary",
-					textAlign: "center"
-				}, state.tagline))), /* @__PURE__ */ __dil.jsx("row", { align: "center" }, /* @__PURE__ */ __dil.jsx("button", { onClick: () => GenUI.dispatchAction({
-					type: "link.open",
-					payload: { url: state.websiteUrl }
-				}) }, "Website"), /* @__PURE__ */ __dil.jsx("button", {
-					variant: "outline",
-					onClick: () => GenUI.dispatchAction({
-						type: "chat.fill",
-						payload: { text: state.morePrompt }
-					})
-				}, "Ask more")));
-			}
-			return OpenaiWidget;
 		})();
 	});
 	__registerDilComponent("PlacesMetadataBar", function(DIL, GenUI, __dil) {
@@ -37735,207 +37599,6 @@ Balance  ${h(C.end)}`,
 			return PromptChecklist;
 		})();
 	});
-	__registerDilComponent("PulseExpansionCard", function(DIL, GenUI, __dil) {
-		return (function() {
-			function cardAction(type, state) {
-				GenUI.dispatchAction({
-					type,
-					payload: type === "card.dismiss" ? {
-						card_id: state.card_id,
-						feed_id: state.feed_id
-					} : {
-						card_id: state.card_id,
-						conversation_id: state.conversation_id,
-						feed_id: state.feed_id
-					}
-				});
-			}
-			function CardActionButton({ name, type, state }) {
-				return /* @__PURE__ */ __dil.jsx("button", {
-					variant: "ghost",
-					size: "md",
-					uniform: true,
-					onClick: () => cardAction(type, state)
-				}, /* @__PURE__ */ __dil.jsx("icon", { name }));
-			}
-			function ExpansionActions({ state, showDismiss }) {
-				if (!state.show_actions) return null;
-				return /* @__PURE__ */ __dil.jsx("row", {
-					align: "center",
-					gap: 0
-				}, /* @__PURE__ */ __dil.jsx("box", { width: "2px" }), state.show_thumbs_up && /* @__PURE__ */ __dil.jsx(__dil.Fragment, null, /* @__PURE__ */ __dil.jsx(CardActionButton, {
-					name: state.reaction === "like" ? "thumb-up-filled" : "thumb-up",
-					type: state.reaction === "like" ? "card.reaction.remove" : "card.thumbs_up",
-					state
-				}), /* @__PURE__ */ __dil.jsx("box", { width: 2 })), state.show_thumbs_down && /* @__PURE__ */ __dil.jsx(__dil.Fragment, null, /* @__PURE__ */ __dil.jsx(CardActionButton, {
-					name: state.reaction === "dislike" ? "thumb-down-filled" : "thumb-down",
-					type: state.reaction === "dislike" ? "card.reaction.remove" : "card.thumbs_down",
-					state
-				}), /* @__PURE__ */ __dil.jsx("box", { width: 2 })), state.show_share && /* @__PURE__ */ __dil.jsx(__dil.Fragment, null, /* @__PURE__ */ __dil.jsx(CardActionButton, {
-					name: "share",
-					type: "card.share",
-					state
-				}), /* @__PURE__ */ __dil.jsx("box", { width: 2 })), state.show_save && /* @__PURE__ */ __dil.jsx(CardActionButton, {
-					name: state.is_saved ? "saved-filled-xs" : "saved-xs",
-					type: state.is_saved ? "card.unsave" : "card.save",
-					state
-				}), showDismiss && state.show_dismiss && /* @__PURE__ */ __dil.jsx(__dil.Fragment, null, /* @__PURE__ */ __dil.jsx("box", { width: 2 }), /* @__PURE__ */ __dil.jsx(CardActionButton, {
-					name: "x",
-					type: "card.dismiss",
-					state
-				})));
-			}
-			function ExpansionCardView({ state, task }) {
-				const isSm = DIL.useBreakpoint("sm");
-				const showImage = task ? task.showImage : true;
-				return /* @__PURE__ */ __dil.jsx("card", {
-					size: "full",
-					padding: task ? 0 : 4,
-					shadow: true
-				}, /* @__PURE__ */ __dil.jsx("col", { gap: 0 }, task && /* @__PURE__ */ __dil.jsx("box", {
-					padding: {
-						x: 4,
-						y: 3
-					},
-					background: "surface-secondary"
-				}, /* @__PURE__ */ __dil.jsx("row", {
-					align: "center",
-					gap: 2
-				}, /* @__PURE__ */ __dil.jsx("pressable", {
-					ariaLabel: state.title,
-					flex: 1,
-					onClick: () => cardAction("card.open", state)
-				}, /* @__PURE__ */ __dil.jsx("row", {
-					align: "center",
-					gap: 2
-				}, /* @__PURE__ */ __dil.jsx("text", { size: "md" }, task.emoji), /* @__PURE__ */ __dil.jsx("text", { size: "md" }, task.title))), state.show_dismiss && /* @__PURE__ */ __dil.jsx("button", {
-					variant: "ghost",
-					color: "primary",
-					size: "md",
-					uniform: true,
-					onClick: () => cardAction("card.dismiss", state)
-				}, /* @__PURE__ */ __dil.jsx("icon", { name: "x" })))), /* @__PURE__ */ __dil.jsx("box", { padding: task ? 4 : 0 }, /* @__PURE__ */ __dil.jsx("box", {
-					direction: isSm ? "row" : "col",
-					align: isSm ? "center" : "stretch",
-					gap: isSm ? 2 : 3
-				}, showImage && /* @__PURE__ */ __dil.jsx("pressable", {
-					ariaLabel: state.title,
-					width: isSm ? 128 : "100%",
-					flex: isSm ? "0 0 auto" : void 0,
-					onClick: () => cardAction("card.open", state)
-				}, /* @__PURE__ */ __dil.jsx("image", {
-					src: state.image ?? "",
-					alt: "Wildflower meadow with butterflies",
-					width: isSm ? 128 : "100%",
-					height: isSm ? 128 : "100%",
-					aspectRatio: isSm ? 1 : "3/2",
-					radius: "xl",
-					hideOnFailure: !isSm
-				})), /* @__PURE__ */ __dil.jsx("col", {
-					gap: 1,
-					flex: "auto",
-					minWidth: 0
-				}, /* @__PURE__ */ __dil.jsx("pressable", {
-					ariaLabel: state.title,
-					width: "100%",
-					onClick: () => cardAction("card.open", state)
-				}, /* @__PURE__ */ __dil.jsx("col", { gap: 1 }, /* @__PURE__ */ __dil.jsx("row", { align: "center" }, /* @__PURE__ */ __dil.jsx("box", { width: 4 }), /* @__PURE__ */ __dil.jsx("title", {
-					weight: "medium",
-					size: "md"
-				}, state.title)), /* @__PURE__ */ __dil.jsx("row", { align: "center" }, /* @__PURE__ */ __dil.jsx("box", { width: 4 }), /* @__PURE__ */ __dil.jsx("text", { color: "secondary" }, state.description)))), /* @__PURE__ */ __dil.jsx(ExpansionActions, {
-					state,
-					showDismiss: !task
-				}))))));
-			}
-			function useResolvedComponentResult(componentName, props) {
-				const opGenui = DIL.useAppData((appData) => appData.opGenui);
-				if (props.__state !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: props.__state
-				};
-				const key = componentDataKey(componentName, props);
-				const result = (typeof props.__resolutionId === "string" ? opGenui?.componentResults?.[props.__resolutionId] : void 0) ?? opGenui?.componentResults?.[key];
-				if (isComponentResultEnvelope(result)) {
-					if (result.status === "pending") return {
-						status: "pending",
-						resolutionComplete: false,
-						state: void 0
-					};
-					return result.status === "resolved" ? {
-						status: "resolved",
-						resolutionComplete: true,
-						state: result.state
-					} : {
-						status: "failed",
-						resolutionComplete: true,
-						state: void 0
-					};
-				}
-				const legacyState = opGenui?.componentData?.[key];
-				if (legacyState !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: legacyState
-				};
-				if (opGenui?.componentResults !== void 0) return {
-					status: "failed",
-					resolutionComplete: true,
-					state: void 0
-				};
-				if (opGenui?.componentData !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: void 0
-				};
-				return {
-					status: "pending",
-					resolutionComplete: false,
-					state: void 0
-				};
-			}
-			function isComponentResultEnvelope(value) {
-				if (typeof value !== "object" || value == null || Array.isArray(value)) return false;
-				const result = value;
-				if (result.status === "pending") return true;
-				if (result.status === "resolved") return typeof result.state === "object" && result.state != null && !Array.isArray(result.state);
-				return result.status === "failed" && (result.code === "component_unavailable" || result.code === "tool_failed" || result.code === "invalid_tool_result") && typeof result.retryable === "boolean";
-			}
-			function componentDataKey(componentName, props) {
-				return JSON.stringify([componentName, normalizeComponentProps(props)]);
-			}
-			function normalizeComponentProps(props) {
-				const normalized = {};
-				for (const key of Object.keys(props).sort()) {
-					if (key === "__resolutionId" || key === "__state" || key === "children" || key === "fallback") continue;
-					const value = normalizeComponentValue(props[key]);
-					if (value !== void 0) normalized[key] = value;
-				}
-				return normalized;
-			}
-			function normalizeComponentValue(value) {
-				if (value === null || typeof value === "boolean" || typeof value === "number" || typeof value === "string") return value;
-				if (Array.isArray(value)) return value.map(normalizeComponentValue);
-				if (typeof value === "object") {
-					const normalized = {};
-					for (const key of Object.keys(value).sort()) {
-						const nestedValue = normalizeComponentValue(value[key]);
-						if (nestedValue !== void 0) normalized[key] = nestedValue;
-					}
-					return normalized;
-				}
-			}
-			function PulseExpansionCard(props) {
-				const { state, resolutionComplete } = useResolvedComponentResult("PulseExpansionCard", props);
-				if (!state) return resolutionComplete ? props.fallback ?? null : /* @__PURE__ */ __dil.jsx("loading-block", {
-					width: "100%",
-					height: 240
-				});
-				return /* @__PURE__ */ __dil.jsx(ExpansionCardView, { state });
-			}
-			return PulseExpansionCard;
-		})();
-	});
 	__registerDilComponent("PushDripSeriesIntro", function(DIL, GenUI, __dil) {
 		return (function() {
 			function useStopSeries(state) {
@@ -39308,377 +38971,6 @@ Balance  ${h(C.end)}`,
 			return StopPushDripSeries;
 		})();
 	});
-	__registerDilComponent("SupportCaseList", function(DIL, GenUI, __dil) {
-		return (function() {
-			function useResolvedComponentResult(componentName, props) {
-				const opGenui = DIL.useAppData((appData) => appData.opGenui);
-				if (props.__state !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: props.__state
-				};
-				const key = componentDataKey(componentName, props);
-				const result = (typeof props.__resolutionId === "string" ? opGenui?.componentResults?.[props.__resolutionId] : void 0) ?? opGenui?.componentResults?.[key];
-				if (isComponentResultEnvelope(result)) {
-					if (result.status === "pending") return {
-						status: "pending",
-						resolutionComplete: false,
-						state: void 0
-					};
-					return result.status === "resolved" ? {
-						status: "resolved",
-						resolutionComplete: true,
-						state: result.state
-					} : {
-						status: "failed",
-						resolutionComplete: true,
-						state: void 0
-					};
-				}
-				const legacyState = opGenui?.componentData?.[key];
-				if (legacyState !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: legacyState
-				};
-				if (opGenui?.componentResults !== void 0) return {
-					status: "failed",
-					resolutionComplete: true,
-					state: void 0
-				};
-				if (opGenui?.componentData !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: void 0
-				};
-				return {
-					status: "pending",
-					resolutionComplete: false,
-					state: void 0
-				};
-			}
-			function isComponentResultEnvelope(value) {
-				if (typeof value !== "object" || value == null || Array.isArray(value)) return false;
-				const result = value;
-				if (result.status === "pending") return true;
-				if (result.status === "resolved") return typeof result.state === "object" && result.state != null && !Array.isArray(result.state);
-				return result.status === "failed" && (result.code === "component_unavailable" || result.code === "tool_failed" || result.code === "invalid_tool_result") && typeof result.retryable === "boolean";
-			}
-			function componentDataKey(componentName, props) {
-				return JSON.stringify([componentName, normalizeComponentProps(props)]);
-			}
-			function normalizeComponentProps(props) {
-				const normalized = {};
-				for (const key of Object.keys(props).sort()) {
-					if (key === "__resolutionId" || key === "__state" || key === "children" || key === "fallback") continue;
-					const value = normalizeComponentValue(props[key]);
-					if (value !== void 0) normalized[key] = value;
-				}
-				return normalized;
-			}
-			function normalizeComponentValue(value) {
-				if (value === null || typeof value === "boolean" || typeof value === "number" || typeof value === "string") return value;
-				if (Array.isArray(value)) return value.map(normalizeComponentValue);
-				if (typeof value === "object") {
-					const normalized = {};
-					for (const key of Object.keys(value).sort()) {
-						const nestedValue = normalizeComponentValue(value[key]);
-						if (nestedValue !== void 0) normalized[key] = nestedValue;
-					}
-					return normalized;
-				}
-			}
-			function CaseStatus({ item }) {
-				return /* @__PURE__ */ __dil.jsx("badge", {
-					size: "sm",
-					variant: "soft",
-					color: item.status_group === "closed" ? "success" : "info"
-				}, item.status_label);
-			}
-			function CaseSubject({ item, missing }) {
-				return item.subject ? /* @__PURE__ */ __dil.jsx("text", null, item.subject) : /* @__PURE__ */ __dil.jsx("box", {
-					role: "group",
-					ariaLabel: missing
-				}, /* @__PURE__ */ __dil.jsx("text", null, "—"));
-			}
-			function SupportCaseList(props) {
-				const { state, resolutionComplete } = useResolvedComponentResult("SupportCaseList", props);
-				const wide = DIL.useBreakpoint("sm");
-				if (!state) return resolutionComplete ? props.fallback ?? null : /* @__PURE__ */ __dil.jsx("loading-block", {
-					width: "100%",
-					height: 140
-				});
-				const labels = state.labels;
-				const showUpdated = state.cases.some((item) => Boolean(item.updated_at));
-				const missingSubject = labels.missing_subject ?? "No subject";
-				return /* @__PURE__ */ __dil.jsx("card", { size: "full" }, /* @__PURE__ */ __dil.jsx("col", { gap: 3 }, /* @__PURE__ */ __dil.jsx("title", { size: "md" }, labels.title), state.cases.length === 0 ? /* @__PURE__ */ __dil.jsx("text", null, labels.empty) : wide ? /* @__PURE__ */ __dil.jsx("table", null, /* @__PURE__ */ __dil.jsx("table-section", { header: true }, /* @__PURE__ */ __dil.jsx("table-row", { header: true }, /* @__PURE__ */ __dil.jsx("table-cell", null, labels.case ?? "Case"), /* @__PURE__ */ __dil.jsx("table-cell", null, labels.subject ?? "Subject"), /* @__PURE__ */ __dil.jsx("table-cell", null, labels.status ?? "Status"), /* @__PURE__ */ __dil.jsx("table-cell", null, labels.created), showUpdated && /* @__PURE__ */ __dil.jsx("table-cell", null, labels.last_updated ?? labels.updated))), /* @__PURE__ */ __dil.jsx("table-section", null, state.cases.map((item) => /* @__PURE__ */ __dil.jsx("table-row", { key: item.id }, /* @__PURE__ */ __dil.jsx("table-cell", null, /* @__PURE__ */ __dil.jsx("link", { href: item.case_url }, `#${item.case_reference}`)), /* @__PURE__ */ __dil.jsx("table-cell", null, /* @__PURE__ */ __dil.jsx(CaseSubject, {
-					item,
-					missing: missingSubject
-				})), /* @__PURE__ */ __dil.jsx("table-cell", null, /* @__PURE__ */ __dil.jsx(CaseStatus, { item })), /* @__PURE__ */ __dil.jsx("table-cell", null, item.created_at?.slice(0, 10) ?? "—"), showUpdated && /* @__PURE__ */ __dil.jsx("table-cell", null, item.updated_at?.slice(0, 10) ?? "—"))))) : /* @__PURE__ */ __dil.jsx("col", { gap: 3 }, state.cases.map((item) => /* @__PURE__ */ __dil.jsx("col", {
-					key: item.id,
-					gap: 1
-				}, /* @__PURE__ */ __dil.jsx("row", {
-					align: "center",
-					gap: 2
-				}, /* @__PURE__ */ __dil.jsx("link", { href: item.case_url }, `#${item.case_reference}`), /* @__PURE__ */ __dil.jsx(CaseStatus, { item })), /* @__PURE__ */ __dil.jsx(CaseSubject, {
-					item,
-					missing: missingSubject
-				}), /* @__PURE__ */ __dil.jsx("caption", null, `${labels.created} ${item.created_at?.slice(0, 10) ?? "—"}`), item.updated_at && /* @__PURE__ */ __dil.jsx("caption", null, `${labels.last_updated ?? labels.updated} ${item.updated_at.slice(0, 10)}`)))), state.next_cursor && /* @__PURE__ */ __dil.jsx("caption", null, labels.partial)));
-			}
-			return SupportCaseList;
-		})();
-	});
-	__registerDilComponent("SupportCaseReview", function(DIL, GenUI, __dil) {
-		return (function() {
-			function useResolvedComponentResult(componentName, props) {
-				const opGenui = DIL.useAppData((appData) => appData.opGenui);
-				if (props.__state !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: props.__state
-				};
-				const key = componentDataKey(componentName, props);
-				const result = (typeof props.__resolutionId === "string" ? opGenui?.componentResults?.[props.__resolutionId] : void 0) ?? opGenui?.componentResults?.[key];
-				if (isComponentResultEnvelope(result)) {
-					if (result.status === "pending") return {
-						status: "pending",
-						resolutionComplete: false,
-						state: void 0
-					};
-					return result.status === "resolved" ? {
-						status: "resolved",
-						resolutionComplete: true,
-						state: result.state
-					} : {
-						status: "failed",
-						resolutionComplete: true,
-						state: void 0
-					};
-				}
-				const legacyState = opGenui?.componentData?.[key];
-				if (legacyState !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: legacyState
-				};
-				if (opGenui?.componentResults !== void 0) return {
-					status: "failed",
-					resolutionComplete: true,
-					state: void 0
-				};
-				if (opGenui?.componentData !== void 0) return {
-					status: "resolved",
-					resolutionComplete: true,
-					state: void 0
-				};
-				return {
-					status: "pending",
-					resolutionComplete: false,
-					state: void 0
-				};
-			}
-			function isComponentResultEnvelope(value) {
-				if (typeof value !== "object" || value == null || Array.isArray(value)) return false;
-				const result = value;
-				if (result.status === "pending") return true;
-				if (result.status === "resolved") return typeof result.state === "object" && result.state != null && !Array.isArray(result.state);
-				return result.status === "failed" && (result.code === "component_unavailable" || result.code === "tool_failed" || result.code === "invalid_tool_result") && typeof result.retryable === "boolean";
-			}
-			function componentDataKey(componentName, props) {
-				return JSON.stringify([componentName, normalizeComponentProps(props)]);
-			}
-			function normalizeComponentProps(props) {
-				const normalized = {};
-				for (const key of Object.keys(props).sort()) {
-					if (key === "__resolutionId" || key === "__state" || key === "children" || key === "fallback") continue;
-					const value = normalizeComponentValue(props[key]);
-					if (value !== void 0) normalized[key] = value;
-				}
-				return normalized;
-			}
-			function normalizeComponentValue(value) {
-				if (value === null || typeof value === "boolean" || typeof value === "number" || typeof value === "string") return value;
-				if (Array.isArray(value)) return value.map(normalizeComponentValue);
-				if (typeof value === "object") {
-					const normalized = {};
-					for (const key of Object.keys(value).sort()) {
-						const nestedValue = normalizeComponentValue(value[key]);
-						if (nestedValue !== void 0) normalized[key] = nestedValue;
-					}
-					return normalized;
-				}
-			}
-			function useServerActionsReady() {
-				return DIL.useAppData((data) => data.opGenui?.nativeServerActions?.ready ?? false);
-			}
-			function Question({ state }) {
-				const [answer, setAnswer] = DIL.useState("");
-				const [sentOnRead, setSentOnRead] = DIL.useState("");
-				const sendLock = DIL.useRef("");
-				const serverActionsReady = useServerActionsReady();
-				const question = state.question;
-				if (!question || state.pending_input_request_id !== question.id) return null;
-				if (!serverActionsReady) return /* @__PURE__ */ __dil.jsx("text", null, state.message);
-				const choice = question.options.find((option) => option.id === answer);
-				const text = question.type === "single_select" ? choice?.label : answer;
-				return /* @__PURE__ */ __dil.jsx("col", {
-					align: "start",
-					gap: 2
-				}, question.type === "single_select" ? /* @__PURE__ */ __dil.jsx("col", { gap: 2 }, /* @__PURE__ */ __dil.jsx("text", null, state.message), /* @__PURE__ */ __dil.jsx("radio-group", {
-					label: state.message,
-					direction: "col",
-					value: answer,
-					onChange: setAnswer
-				}, question.options.map((option) => /* @__PURE__ */ __dil.jsx("radio", {
-					key: option.id,
-					value: option.id
-				}, option.label)))) : /* @__PURE__ */ __dil.jsx("label", null, /* @__PURE__ */ __dil.jsx("col", { gap: 2 }, /* @__PURE__ */ __dil.jsx("text", null, state.message), /* @__PURE__ */ __dil.jsx("textarea", {
-					value: answer,
-					onChange: setAnswer
-				}))), /* @__PURE__ */ __dil.jsx("button", {
-					pill: true,
-					size: "md",
-					color: "secondary",
-					variant: "outline",
-					disabled: !text?.trim() || sentOnRead === state.request_id,
-					onClick: () => {
-						if (!text?.trim() || sendLock.current === state.request_id) return;
-						sendLock.current = state.request_id;
-						setSentOnRead(state.request_id);
-						Promise.resolve(GenUI.issueNewTurn(text, {
-							require_dispatch_acceptance: true,
-							followup_metadata: {
-								followups_v2_followup_clicked: true,
-								followups_v2_followup_source: "support"
-							},
-							append_to_current_leaf: true
-						})).then((accepted) => {
-							if (accepted === false) {
-								sendLock.current = "";
-								setSentOnRead("");
-							}
-						}, () => {
-							sendLock.current = "";
-							setSentOnRead("");
-						});
-					}
-				}, state.labels.continue));
-			}
-			function Editor({ state }) {
-				const [draft, setDraft] = DIL.useState(null);
-				const [pending, setWaiting] = DIL.useState(false);
-				const [notice, setNotice] = DIL.useState("");
-				const lock = DIL.useRef(false);
-				const waiting = pending && lock.current;
-				const serverActionsReady = useServerActionsReady();
-				const review = state.review;
-				const labels = state.labels;
-				const staleDraft = !!(draft && review && draft.reference !== review.review_reference);
-				const claimed = state.submission_state !== "idle";
-				const text = state.approved_issue_brief ?? draft?.text ?? review?.issue_brief ?? "";
-				const tooLong = Array.from(text).length > 4e3;
-				const lastStatusCheck = DIL.useRef("");
-				async function dispatch(type, payload) {
-					const result = await GenUI.dispatchAction({
-						handler: "server",
-						type,
-						payload
-					});
-					return result.status === "success" && result.response?.status === "success";
-				}
-				async function act(type) {
-					if (lock.current || !serverActionsReady || !review) return;
-					lock.current = true;
-					setWaiting(true);
-					setNotice("");
-					lastStatusCheck.current = "";
-					try {
-						const payload = { displayed_review_reference: review.review_reference };
-						if (!await dispatch(type, type === "support_case_submit" ? {
-							...payload,
-							issue_brief: text
-						} : payload)) setNotice(labels.offline);
-					} catch {
-						setNotice(labels.offline);
-					} finally {
-						lock.current = false;
-						setWaiting(false);
-					}
-				}
-				DIL.useEffect(() => {
-					if (!serverActionsReady || waiting || state.status !== "ready") return;
-					if (!notice && (state.submission_state === "idle" || state.submission_state === "retryable")) return;
-					const key = state.request_id + ":" + state.submission_state;
-					if (lastStatusCheck.current === key) return;
-					lastStatusCheck.current = key;
-					dispatch("support_case_refresh", {}).then((ok) => setNotice(ok ? "" : labels.offline), () => setNotice(labels.offline));
-				}, [
-					serverActionsReady,
-					waiting,
-					state.status,
-					state.request_id,
-					state.submission_state,
-					notice
-				]);
-				if (state.status === "submitted" && state.case) return /* @__PURE__ */ __dil.jsx("card", { size: "full" }, /* @__PURE__ */ __dil.jsx("col", { gap: 2 }, /* @__PURE__ */ __dil.jsx("title", { size: "md" }, `#${state.case.case_reference}`), /* @__PURE__ */ __dil.jsx("text", null, state.message), state.case.intake_status === "uncertain" && /* @__PURE__ */ __dil.jsx("text", null, labels.intake_uncertain)));
-				if (!review || state.status !== "ready") return /* @__PURE__ */ __dil.jsx("text", null, state.message);
-				return /* @__PURE__ */ __dil.jsx("col", { gap: 4 }, /* @__PURE__ */ __dil.jsx("card", {
-					size: "full",
-					padding: {
-						x: 5,
-						y: 3
-					},
-					radius: 20,
-					shadow: false
-				}, /* @__PURE__ */ __dil.jsx("label", null, /* @__PURE__ */ __dil.jsx("col", { gap: 4 }, /* @__PURE__ */ __dil.jsx("text", {
-					size: "sm",
-					color: "secondary"
-				}, labels.title), /* @__PURE__ */ __dil.jsx("textarea", {
-					name: "issue_brief",
-					variant: "plain",
-					rows: 5,
-					autoResize: true,
-					value: text,
-					disabled: waiting || claimed || !!notice,
-					invalid: tooLong,
-					onChange: (value) => setDraft({
-						reference: draft?.reference ?? review.review_reference,
-						text: value
-					})
-				})))), tooLong && /* @__PURE__ */ __dil.jsx("text", null, labels.too_long), staleDraft && !claimed && /* @__PURE__ */ __dil.jsx("col", { gap: 2 }, /* @__PURE__ */ __dil.jsx("text", null, labels.changed), /* @__PURE__ */ __dil.jsx("text", null, review.issue_brief), /* @__PURE__ */ __dil.jsx("row", { gap: 2 }, /* @__PURE__ */ __dil.jsx("button", { onClick: () => setDraft(null) }, labels.use_current), /* @__PURE__ */ __dil.jsx("button", { onClick: () => setDraft({
-					reference: review.review_reference,
-					text
-				}) }, labels.keep))), notice && /* @__PURE__ */ __dil.jsx("text", null, notice), /* @__PURE__ */ __dil.jsx("row", { gap: 2 }, /* @__PURE__ */ __dil.jsx("button", {
-					pill: true,
-					size: "lg",
-					color: "primary",
-					variant: "solid",
-					disabled: !serverActionsReady || waiting || !!notice || claimed && state.submission_state !== "retryable" || staleDraft || tooLong || !text.trim(),
-					onClick: () => act("support_case_submit")
-				}, labels.submit), /* @__PURE__ */ __dil.jsx("button", {
-					pill: true,
-					size: "lg",
-					color: "secondary",
-					variant: "outline",
-					disabled: !serverActionsReady || waiting || claimed && state.submission_state !== "discarding" || !!notice && state.submission_state !== "discarding",
-					onClick: () => act("support_case_discard")
-				}, labels.discard)), claimed && state.submission_state !== "retryable" && /* @__PURE__ */ __dil.jsx("text", null, state.submission_state === "uncertain" ? labels.uncertain : labels.checking));
-			}
-			function SupportCaseReview(props) {
-				const { state, resolutionComplete } = useResolvedComponentResult("SupportCaseReview", props);
-				if (!state) return resolutionComplete ? props.fallback ?? null : /* @__PURE__ */ __dil.jsx("loading-block", {
-					width: "100%",
-					height: 180
-				});
-				if (state.question) return /* @__PURE__ */ __dil.jsx(Question, {
-					key: state.question.id,
-					state
-				});
-				return /* @__PURE__ */ __dil.jsx(Editor, { state });
-			}
-			return SupportCaseReview;
-		})();
-	});
 	__registerDilComponent("TabGroup", function(DIL, GenUI, __dil) {
 		return (function() {
 			function useResolvedComponentResult(componentName, props) {
@@ -40992,6 +40284,24 @@ Balance  ${h(C.end)}`,
 		__dilProgramCache.set(source, ast);
 		return ast;
 	}
+	function __dilRootHasOwnPadding(content) {
+		if (!content || typeof content !== "object") return false;
+		if (Array.isArray(content)) return content.length > 0 && content.every(function(item) {
+			return __dilRootHasOwnPadding(item);
+		});
+		if (content.__dilVNode) {
+			if (content.kind === "fragment") return __dilRootHasOwnPadding(content.children);
+			if (content.kind === "element") {
+				if (content.tag === "card") return true;
+				const p = content.props || {};
+				if (p.padding !== void 0 && p.padding !== null && p.padding !== 0) return true;
+				if (p.paddingTop !== void 0 || p.paddingBottom !== void 0 || p.paddingLeft !== void 0 || p.paddingRight !== void 0) return true;
+				if (p.paddingHorizontal !== void 0 || p.paddingVertical !== void 0) return true;
+				return false;
+			}
+		}
+		return false;
+	}
 	function __dilRenderProgram(blockId, program) {
 		const id = String(blockId || "nsh");
 		const code = typeof program === "string" ? program : "";
@@ -41026,6 +40336,15 @@ Balance  ${h(C.end)}`,
 		} catch (error) {
 			console.warn("DIL program render failed: " + id, error);
 			return __dilErrorNode("动态界面渲染失败", error);
+		}
+		if (!__dilRootHasOwnPadding(content)) {
+			const padded = element("view");
+			prop(padded, "style", {
+				width: "100%",
+				padding: 8
+			});
+			append(padded, outer);
+			return padded;
 		}
 		return outer;
 	}

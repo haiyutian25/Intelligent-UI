@@ -950,14 +950,24 @@ function __dilMaterializeElementVNode(vnode) {
     return node;
   }
   if (tag === "grid" || tag === "grid-item") {
-    const node = __dilCreateView(tag === "grid" ? "row" : "col", props, function (style) {
+    const node = __dilCreateView(tag, props, function (style) {
       if (tag === "grid") {
+        style.display = "grid";
         style.width = props.width !== undefined ? __dilSize(props.width) : "100%";
-        style.flexWrap = "wrap";
+        const columns = props.columns !== undefined ? props.columns : props.cols;
+        if (typeof columns === "number" && columns > 0) {
+          style.gridTemplateColumns = "repeat(" + Math.round(columns) + ", minmax(0, 1fr))";
+        } else if (typeof columns === "string" && columns) {
+          style.gridTemplateColumns = columns;
+        } else if (!style.gridTemplateColumns) {
+          style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
+        }
         if (style.gap === undefined) style.gap = 2;
       } else {
-        if (props.columns && typeof props.columns === "number") style.flexBasis = String(100 / props.columns) + "%";
         style.minWidth = 0;
+        const span = props.colSpan !== undefined ? props.colSpan : props.span !== undefined ? props.span : props.gridColumn;
+        if (typeof span === "number" && span > 0) style.gridColumn = "span " + Math.round(span);
+        else if (typeof span === "string" && span) style.gridColumn = span;
       }
     });
     __dilAttachChildren(node, props.children, tag);
@@ -1883,6 +1893,7 @@ function __dilRenderComponentVNode(vnode) {
   __dilFrames.push(frame);
   __dilHookCtx = { inst: inst, index: 0 };
   let result;
+  let failed = false;
   try {
     result = vnode.comp(__dilAdaptProps(vnode.props));
   } catch (error) {
@@ -1904,11 +1915,16 @@ function __dilRenderComponentVNode(vnode) {
     append(message, text("组件 " + vnode.name + " 渲染失败：" + (error && error.message ? error.message : String(error))));
     append(node, message);
     result = node;
+    failed = true;
   } finally {
     __dilHookCtx = prevCtx;
     __dilFrames.pop();
   }
   __dilFlushEffects(inst);
+  if (failed) {
+    result.__dilRawNode = true;
+    return result;
+  }
   return __dilToNodes(result, null);
 }
 
@@ -1918,6 +1934,10 @@ function __dilToNodes(value, parentTag) {
     if (item === undefined || item === null || typeof item === "boolean") return;
     if (Array.isArray(item)) {
       for (const entry of item) add(entry);
+      return;
+    }
+    if (item.__dilRawNode) {
+      out.push(item);
       return;
     }
     if (item.__dilVNode) {
@@ -1951,6 +1971,10 @@ function __dilToNodes(value, parentTag) {
       } else {
         out.push(__dilPlainText(String(item)));
       }
+      return;
+    }
+    if (item && typeof item === "object") {
+      out.push(item);
       return;
     }
   }

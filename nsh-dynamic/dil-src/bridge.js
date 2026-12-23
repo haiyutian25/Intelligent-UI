@@ -100,6 +100,27 @@ function __dilProgramAst(source) {
   return ast;
 }
 
+function __dilRootHasOwnPadding(content) {
+  if (!content || typeof content !== "object") return false;
+  if (Array.isArray(content)) {
+    return content.length > 0 && content.every(function (item) { return __dilRootHasOwnPadding(item); });
+  }
+  if (content.__dilVNode) {
+    if (content.kind === "fragment") {
+      return __dilRootHasOwnPadding(content.children);
+    }
+    if (content.kind === "element") {
+      if (content.tag === "card") return true;
+      const p = content.props || {};
+      if (p.padding !== undefined && p.padding !== null && p.padding !== 0) return true;
+      if (p.paddingTop !== undefined || p.paddingBottom !== undefined || p.paddingLeft !== undefined || p.paddingRight !== undefined) return true;
+      if (p.paddingHorizontal !== undefined || p.paddingVertical !== undefined) return true;
+      return false;
+    }
+  }
+  return false;
+}
+
 function __dilRenderProgram(blockId, program) {
   const id = String(blockId || "nsh");
   const code = typeof program === "string" ? program : "";
@@ -138,6 +159,12 @@ function __dilRenderProgram(blockId, program) {
   } catch (error) {
     console.warn("DIL program render failed: " + id, error);
     return __dilErrorNode("动态界面渲染失败", error);
+  }
+  if (!__dilRootHasOwnPadding(content)) {
+    const padded = element("view");
+    prop(padded, "style", { width: "100%", padding: 8 });
+    append(padded, outer);
+    return padded;
   }
   return outer;
 }

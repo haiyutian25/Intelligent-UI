@@ -18,7 +18,7 @@ private class TsxCompileException(message: String) : Exception(message)
  *
  * 支持模型在同一条回复中混合输出的 ```nsh 代码块：
  * - 一个 JSX 片段，或若干 JS 声明/函数后跟最终 JSX 表达式；
- * - DIL 底层标签与 51 个通用交互/展示组件；
+ * - DIL 底层标签与 46 个通用交互/展示组件；
  * - 流式中间态允许未闭合标签自动补全，表达式不完整时报错并由上层保留上一次成功结果。
  */
 internal object TsxUiCompiler {
@@ -229,15 +229,15 @@ private object JsxSyntax {
         "return", "case", "throw", "yield", "await", "else", "do", "typeof", "void", "delete", "in", "of",
     )
     private val builtinTags = setOf(
-        "ActionButton", "ArticlePreview", "AskUserDetails", "AskUserFiles", "AskUserLocation",
+        "ArticlePreview", "AskUserDetails", "AskUserFiles", "AskUserLocation",
         "AskUserLocationV2", "AskUserLocationV2Bidi", "Bento", "ChecklistWidget", "Citation", "Cite",
         "CodeBlock", "CodeCite", "CopyWordsWidget", "CoTToolGroup", "CreateInteractivePoll",
         "DisableReplyAutocorrect", "DotCarousel", "DotList", "ExampleServerActionButton", "FileCite",
         "FileNavList", "FocusResponse", "InternalPartnerAppWidget", "Link", "LinkCard", "MemoryCite",
-        "MessageReaction", "MultipleChoiceBlockV2", "OpenaiWidget", "OpenDetailWidget",
+        "MessageReaction", "MultipleChoiceBlockV2", "OpenDetailWidget",
         "OpGenuiResolvedComponentBoundary", "PlacesMetadataBar", "Plot", "PromptChecklist",
-        "PulseExpansionCard", "PushDripSeriesIntro", "Rating", "SharedActivityPlanner", "SidebarFactTable",
-        "SidebarPeopleAlsoAsk", "StopPushDripSeries", "SupportCaseList", "SupportCaseReview", "TabGroup",
+        "PushDripSeriesIntro", "Rating", "SharedActivityPlanner", "SidebarFactTable",
+        "SidebarPeopleAlsoAsk", "StopPushDripSeries", "TabGroup",
         "TabbedSectionWidget", "TaskAutopauseCard", "TaskExpansionCard", "VisualCardCarouselWidget",
         "WebLinksCarousel", "WritingBlock",
         "animate", "animate-group", "animate-item", "badge", "blockquote", "bold", "box", "bubble",

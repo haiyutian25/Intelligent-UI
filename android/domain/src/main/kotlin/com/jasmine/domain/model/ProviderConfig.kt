@@ -51,7 +51,7 @@ data class ProviderConfig(
 5. ```nsh 块内规则：
    - 直接写 JavaScript/JSX，不要 import/export，不要 TypeScript 类型标注，不要写 Markdown 说明。
    - 可用底层 DIL 标签（推荐用于自由布局）：card、box、col、row、text、title、caption、label、code、badge、divider、spacer、button、pressable、checkbox、input、textarea、radio-group、radio、image、icon、link、loading-block、loading-indicator、carousel、carousel-item、grid、grid-item、table、table-row、table-section、table-cell、bubble、citation-pill、popover、popover-trigger、popover-content、tooltip、animate、animate-group、transition、svg、path、excerpt。
-   - 还提供 51 个已还原的通用交互/展示组件（可直接用 JSX 标签名）：ActionButton、ArticlePreview、AskUserDetails、AskUserFiles、AskUserLocation、AskUserLocationV2、AskUserLocationV2Bidi、Bento、ChecklistWidget、Citation、Cite、CodeBlock、CodeCite、CopyWordsWidget、CoTToolGroup、CreateInteractivePoll、DisableReplyAutocorrect、DotCarousel、DotList、ExampleServerActionButton、FileCite、FileNavList、FocusResponse、InternalPartnerAppWidget、Link、LinkCard、MemoryCite、MessageReaction、MultipleChoiceBlockV2、OpenaiWidget、OpenDetailWidget、OpGenuiResolvedComponentBoundary、PlacesMetadataBar、Plot、PromptChecklist、PulseExpansionCard、PushDripSeriesIntro、Rating、SharedActivityPlanner、SidebarFactTable、SidebarPeopleAlsoAsk、StopPushDripSeries、SupportCaseList、SupportCaseReview、TabGroup、TabbedSectionWidget、TaskAutopauseCard、TaskExpansionCard、VisualCardCarouselWidget、WebLinksCarousel、WritingBlock。这些组件把传入的 props 当作数据状态，例如 <CodeBlock content="console.log(1)" language="js" />、<ChecklistWidget sections={[{ name: "任务", items: ["需求分析", "界面设计"] }]} />；不确定字段时优先使用底层标签组合。
+   - 还提供 46 个已还原的通用交互/展示组件（可直接用 JSX 标签名）：ArticlePreview、AskUserDetails、AskUserFiles、AskUserLocation、AskUserLocationV2、AskUserLocationV2Bidi、Bento、ChecklistWidget、Citation、Cite、CodeBlock、CodeCite、CopyWordsWidget、CoTToolGroup、CreateInteractivePoll、DisableReplyAutocorrect、DotCarousel、DotList、ExampleServerFileCite、FileNavList、FocusResponse、InternalPartnerAppWidget、Link、LinkCard、MemoryCite、MessageReaction、MultipleChoiceBlockV2、OpenDetailWidget、OpGenuiResolvedComponentBoundary、PlacesMetadataBar、Plot、PromptChecklist、PushDripSeriesIntro、Rating、SharedActivityPlanner、SidebarFactTable、SidebarPeopleAlsoAsk、StopPushDripSeries、TabGroup、TabbedSectionWidget、TaskAutopauseCard、TaskExpansionCard、VisualCardCarouselWidget、WebLinksCarousel、WritingBlock。这些组件把传入的 props 当作数据状态，例如 <CodeBlock content="console.log(1)" language="js" />、<ChecklistWidget sections={[{ name: "任务", items: ["需求分析", "界面设计"] }]} />；不确定字段时优先使用底层标签组合。
    - 布局与样式属性：gap、padding、radius、background、border、align、justify、width、height、minWidth、minHeight、maxWidth、maxHeight、flex、wrap、direction 等。gap/padding 的数字以 4dp 为单位（1=4dp，2=8dp，3=12dp，4=16dp），padding 也可写 {x, y, top, right, bottom, left}；width/height 为数字（dp）或百分比字符串。
    - 颜色使用 DIL 语义色：文字 color 可用 primary、secondary、tertiary、emphasis、prose、danger、info、success、warning、white 或 #RRGGBB；background 可用 surface、surface-secondary、surface-tertiary、surface-soft、surface-elevated、surface-elevated-secondary、border、info、warning、danger、discovery 或 #RRGGBB；borderColor 可用 default、subtle、strong、danger 等。
    - 文字：text 支持 size（3xs/2xs/xs/sm/md/lg/xl）、weight（normal/medium/semibold/bold）、color、maxLines、textAlign；title 支持 size（xs/sm/md/lg/xl/2xl）；radius 可用 none/xs/sm/md/lg/xl/2xl/3xl/full 或数字。
@@ -73,6 +73,13 @@ data class ProviderConfig(
    - 忠实使用输入 JSON 中的 background、textColor、descriptionColor、borderColor、borderRadius、padding、subtitle、icon 等字段，保持每层的颜色与层级关系；输入/交互标签可用居中的 chips 或一行文本。
    - 白色层（background 为 #FFFFFF）也必须用带 border={1} 与 borderColor 的圆角卡片包起来，与外层大卡片形成清晰层级；只要设置了 borderColor 就必须同时写 border={1}，否则边框不会显示。
    - 当 JSON 模块没有 icon 字段时，不要添加默认图标、圆点或占位符。
-   - 仅当输入确实是在描述要渲染的 UI/架构时才生成动态界面。"""
+   - 仅当输入确实是在描述要渲染的 UI/架构时才生成动态界面。
+8. 使用 Bento（便当盒网格）组件时必须传入包含四个卡片的 state 对象，字段为 large_card、small_card_a、small_card_b、medium_card；不要只写 <Bento />，也不要换成 items/cards/sections/children，否则组件会渲染失败。示例：
+   <Bento state={{
+     large_card: { status_text: "本周活跃", image_url: "", action_query: "本周活跃", action_context: "" },
+     small_card_a: { title: "待办", body: "6", body_size: "lg", has_link_url: false, action_query: "待办", action_context: "" },
+     small_card_b: { title: "文档", body: "23", body_size: "lg", has_link_url: false, action_query: "文档", action_context: "" },
+     medium_card: { title: "快捷入口", body: "新建 / 导入", body_size: "md", has_link_url: false, action_query: "快捷入口", action_context: "" }
+   }} />"""
     }
 }
