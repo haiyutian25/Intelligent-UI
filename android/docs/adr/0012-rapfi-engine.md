@@ -1,6 +1,6 @@
 # ADR-0012：接入 Rapfi 原生引擎做人机对战
 
-- 状态：Accepted
+- 状态：Superseded（由 ADR-0013 取代）
 - 日期：2026-12-10
 - 负责人：architecture
 

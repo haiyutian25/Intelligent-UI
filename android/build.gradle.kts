@@ -24,6 +24,7 @@ tasks.register("prCheck") {
         ":core:common:test",
         ":core:network:testDebugUnitTest",
         ":core:ui:testDebugUnitTest",
+        ":core:designsystem:testDebugUnitTest",
         ":core:logger:lintDebug",
         ":core:database:lintDebug",
         ":core:datastore:lintDebug",
@@ -33,6 +34,8 @@ tasks.register("prCheck") {
         ":core:workmanager:lintDebug",
         ":feature:home:testDebugUnitTest",
         ":feature:home:lintDebug",
+        ":feature:agent:testDebugUnitTest",
+        ":feature:agent:lintDebug",
         ":docs-test:testDebugUnitTest",
         ":docs-test:lintDebug",
     )

@@ -9,15 +9,17 @@ import com.jasmine.core.logger.Logger
 import com.jasmine.core.ui.EffectKind
 import com.jasmine.core.ui.EnqueueOutcome
 import com.jasmine.core.ui.PendingEffect
+import com.jasmine.core.ui.UiText
 import com.jasmine.core.ui.decideEffectEnqueue
 import com.jasmine.domain.model.AppLanguage
 import com.jasmine.domain.model.AppTheme
-import com.jasmine.domain.model.EngineStone
 import com.jasmine.domain.model.NavigationStyle
+import com.jasmine.domain.model.ProviderConfig
 import com.jasmine.domain.repository.AppLanguageRepository
+import com.jasmine.domain.repository.ProviderSettingsRepository
 import com.jasmine.domain.repository.UiPreferencesRepository
 import com.jasmine.domain.usecase.CheckForUpdateUseCase
-import com.jasmine.domain.usecase.RequestAiMoveUseCase
+import com.jasmine.feature.home.domain.SaveProviderSettingsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -35,13 +37,13 @@ internal class HomeViewModel @Inject constructor(
     private val uiPreferencesRepository: UiPreferencesRepository,
     private val appLanguageRepository: AppLanguageRepository,
     private val checkForUpdateUseCase: CheckForUpdateUseCase,
-    private val requestAiMove: RequestAiMoveUseCase,
     private val logger: Logger,
+    private val providerSettingsRepository: ProviderSettingsRepository,
+    private val saveProviderSettings: SaveProviderSettingsUseCase,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         HomeUiState(
             currentVersion = checkForUpdateUseCase.currentVersionName(),
-            stage = HomeStage.SETUP,
         ),
     )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -69,31 +71,16 @@ internal class HomeViewModel @Inject constructor(
                 dispatch(HomeMutation.AppThemeLoaded(theme))
             }
         }
+        viewModelScope.launch {
+            providerSettingsRepository.config.collect { config ->
+                dispatch(HomeMutation.ProviderConfigLoaded(config))
+            }
+        }
     }
 
     @MainThread
     fun onEvent(event: HomeUiEvent) {
         when (event) {
-            is HomeUiEvent.SelectAiLevel -> dispatch(HomeMutation.AiLevelSelected(event.level))
-            is HomeUiEvent.SelectPlayerStone -> dispatch(HomeMutation.PlayerStoneSelected(event.stone))
-            HomeUiEvent.SelectLocalGame -> dispatch(HomeMutation.LocalGameSelected)
-            HomeUiEvent.StartGame -> {
-                dispatch(HomeMutation.GameStarted)
-                maybeStartAiTurn()
-            }
-            HomeUiEvent.ReturnToSetup -> dispatch(HomeMutation.SetupReturned)
-            is HomeUiEvent.PlaceStone -> {
-                dispatch(HomeMutation.StonePlaced(event.index))
-                maybeStartAiTurn()
-            }
-            HomeUiEvent.Undo -> {
-                dispatch(HomeMutation.MoveUndone)
-                maybeStartAiTurn()
-            }
-            HomeUiEvent.Restart -> {
-                dispatch(HomeMutation.GameRestarted)
-                maybeStartAiTurn()
-            }
             HomeUiEvent.OpenSettings -> dispatch(HomeMutation.SettingsOpened)
             HomeUiEvent.DismissSettings -> dispatch(HomeMutation.SettingsDismissed)
             is HomeUiEvent.SetNavigationStyle -> saveNavigationStyle(event.style)
@@ -103,56 +90,13 @@ internal class HomeViewModel @Inject constructor(
             HomeUiEvent.DownloadUpdate -> downloadUpdate()
             HomeUiEvent.CancelUpdateDownload -> cancelDownload()
             is HomeUiEvent.InstallUpdate -> installUpdate(event.path)
+            is HomeUiEvent.SaveProvider -> saveProvider(event.config)
             HomeUiEvent.DismissError -> dispatch(HomeMutation.ErrorCleared)
             HomeUiEvent.RecoverBlockedActions -> dispatch(HomeMutation.BlockedActionsRecovered)
             is HomeUiEvent.EffectHandleFailed -> logger.warn(
                 "Effect handling failed: id=${event.id}, kind=${event.failure}",
             )
             is HomeUiEvent.EffectConsumed -> dispatch(HomeMutation.EffectConsumed(event.id))
-        }
-    }
-
-    /**
-     * 轮到引擎执子且开启人机时，向引擎请求一手。
-     *
-     * 引擎搜索在 IO 线程上同步执行；结果回来前棋盘保持“思考中”，并用 gameId 丢弃过期结果。
-     * 玩家执白时黑棋由引擎先落，所以开局、悔棋、重开后都要检查一次是否轮到引擎。
-     */
-    private fun maybeStartAiTurn() {
-        val state = uiState.value
-        if (!state.aiEnabled || state.stage != HomeStage.BOARD || state.isFinished || state.aiThinking) return
-        if (state.nextStone == state.playerStone) return
-
-        val gameId = state.gameId
-        val stones = state.moves.map { move ->
-            EngineStone(
-                x = move.index % BOARD_SIZE,
-                y = move.index / BOARD_SIZE,
-                black = move.stone == Stone.BLACK,
-            )
-        }
-        dispatch(HomeMutation.AiSearchStarted)
-        viewModelScope.launch {
-            when (val result = requestAiMove(stones, state.aiLevel)) {
-                is AppResult.Success -> {
-                    val index = result.data.y * BOARD_SIZE + result.data.x
-                    val latest = uiState.value
-                    if (latest.gameId != gameId) return@launch
-                    if (latest.moves.any { it.index == index }) {
-                        dispatch(
-                            HomeMutation.AiMoveFailed(
-                                AppError.Business(
-                                    code = "ENGINE_INVALID_MOVE",
-                                    message = "引擎返回了已占用的点",
-                                ),
-                            ),
-                        )
-                    } else {
-                        dispatch(HomeMutation.AiMoveReady(gameId, index))
-                    }
-                }
-                is AppResult.Failure -> dispatch(HomeMutation.AiMoveFailed(result.error))
-            }
         }
     }
 
@@ -264,6 +208,23 @@ internal class HomeViewModel @Inject constructor(
     fun onInstallHandled() {
         pendingInstall.value = null
         dispatch(HomeMutation.UpdateDownloadCancelled)
+    }
+
+    /** 保存供应商设置；规则由 Feature 私有 UseCase 处理，成功后由仓库 Flow 回灌状态并提示。 */
+    private fun saveProvider(config: ProviderConfig) {
+        viewModelScope.launch {
+            when (val result = saveProviderSettings(config)) {
+                is AppResult.Success -> enqueueEffect(
+                    key = "home.provider.saved",
+                    effect = HomeUiEffect.ShowMessage(UiText.RawString("供应商设置已保存")),
+                )
+
+                is AppResult.Failure -> enqueueEffect(
+                    key = "home.provider.failure",
+                    effect = HomeUiEffect.ShowMessage(result.error.toHomeUiText()),
+                )
+            }
+        }
     }
 
     @MainThread

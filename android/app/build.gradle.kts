@@ -16,13 +16,17 @@ val hasReleaseSigning = !releaseKeystoreFile.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
 android {
-    namespace = "com.lhzkml.wuziqi"
+    namespace = "com.lhzkml.jasmineagent"
     defaultConfig {
-        applicationId = "com.lhzkml.wuziqi"
+        applicationId = "com.lhzkml.jasmineagent"
         // 版本号集中在 gradle/libs.versions.toml，发布工作流也从那里读 tag
         versionCode = libs.versions.appVersionCode.get().toInt()
         versionName = libs.versions.appVersionName.get()
-        testInstrumentationRunner = "com.lhzkml.wuziqi.JasmineTestRunner"
+        testInstrumentationRunner = "com.lhzkml.jasmineagent.JasmineTestRunner"
+        ndk {
+            // 真机为 arm64-v8a，只打包该 ABI 的 NSH 运行库，减小 APK 体积与构建时间
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -38,14 +42,20 @@ android {
 
     buildTypes {
         getByName("release") {
-            // 没有签名材料时不挂签名配置，AGP 会退回调试签名，本地 releaseCheck 仍然能跑
-            signingConfig = signingConfigs.findByName("release")
+            // 没有正式签名材料时退回测试签名（debug keystore），方便本地直接出可安装的发布包
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+    }
+
+    lint {
+        // NSH 运行库仅提供 arm64-v8a，应用有意只打包该 ABI
+        disable += "ChromeOsAbiSupport"
     }
 }
 
 dependencies {
     implementation(project(":feature:home"))
+    implementation(project(":feature:agent"))
     implementation(project(":domain"))
     implementation(project(":data"))
     implementation(project(":core:common"))
@@ -65,6 +75,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.savedstate)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(files("libs/nsh.aar"))
     testImplementation(project(":core:testing"))
     testImplementation(testFixtures(project(":domain")))
     testImplementation(libs.turbine)

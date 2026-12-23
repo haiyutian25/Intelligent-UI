@@ -1,4 +1,3 @@
-
 :app -> :core:common
 :app -> :core:database
 :app -> :core:datastore
@@ -9,6 +8,7 @@
 :app -> :core:workmanager
 :app -> :data
 :app -> :domain
+:app -> :feature:agent
 :app -> :feature:home
 :core:database -> :core:common
 :core:database -> :core:logger
@@ -31,8 +31,14 @@
 :data -> :domain
 :docs-test -> :core:common
 :docs-test -> :core:ui
+:docs-test -> :feature:agent
 :docs-test -> :feature:home
 :domain -> :core:common
+:feature:agent -> :core:common
+:feature:agent -> :core:designsystem
+:feature:agent -> :core:logger
+:feature:agent -> :core:ui
+:feature:agent -> :domain
 :feature:home -> :core:common
 :feature:home -> :core:designsystem
 :feature:home -> :core:logger

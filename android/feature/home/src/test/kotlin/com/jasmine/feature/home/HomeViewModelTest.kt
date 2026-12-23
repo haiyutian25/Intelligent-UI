@@ -7,23 +7,18 @@ import com.jasmine.core.logger.Logger
 import com.jasmine.core.testing.MainDispatcherRule
 import com.jasmine.domain.fake.FakeAppLanguageRepository
 import com.jasmine.domain.fake.FakeAppUpdateRepository
-import com.jasmine.domain.fake.FakeGomokuEngine
+import com.jasmine.domain.fake.FakeProviderSettingsRepository
 import com.jasmine.domain.fake.FakeUiPreferencesRepository
-import com.jasmine.domain.model.AiLevel
 import com.jasmine.domain.model.AppLanguage
 import com.jasmine.domain.model.AppTheme
-import com.jasmine.domain.model.EngineMove
-import com.jasmine.domain.model.EngineStone
 import com.jasmine.domain.model.NavigationStyle
-import com.jasmine.domain.repository.GomokuEngine
+import com.jasmine.domain.model.ProviderConfig
 import com.jasmine.domain.usecase.CheckForUpdateUseCase
-import com.jasmine.domain.usecase.RequestAiMoveUseCase
-import kotlinx.coroutines.CompletableDeferred
+import com.jasmine.feature.home.domain.SaveProviderSettingsUseCase
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -33,58 +28,6 @@ class HomeViewModelTest {
     val mainRule = MainDispatcherRule()
 
     @Test
-    fun placingStoneAlternatesTurns() = runTest(mainRule.dispatcher) {
-        val viewModel = Environment().viewModel()
-        viewModel.startLocalGame()
-
-        viewModel.onEvent(HomeUiEvent.PlaceStone(112))
-        viewModel.onEvent(HomeUiEvent.PlaceStone(113))
-        advanceUntilIdle()
-
-        val state = viewModel.uiState.value
-        assertEquals(
-            listOf(BoardMove(112, Stone.BLACK), BoardMove(113, Stone.WHITE)),
-            state.moves,
-        )
-        assertEquals(Stone.BLACK, state.nextStone)
-        assertNull(state.winner)
-    }
-
-    @Test
-    fun undoHandsTheTurnBack() = runTest(mainRule.dispatcher) {
-        val viewModel = Environment().viewModel()
-        viewModel.startLocalGame()
-        viewModel.onEvent(HomeUiEvent.PlaceStone(112))
-        viewModel.onEvent(HomeUiEvent.PlaceStone(113))
-
-        viewModel.onEvent(HomeUiEvent.Undo)
-        advanceUntilIdle()
-
-        assertEquals(1, viewModel.uiState.value.moves.size)
-        assertEquals(Stone.WHITE, viewModel.uiState.value.nextStone)
-    }
-
-    @Test
-    fun restartClearsTheBoard() = runTest(mainRule.dispatcher) {
-        val viewModel = Environment().viewModel()
-        viewModel.startLocalGame()
-        viewModel.onEvent(HomeUiEvent.PlaceStone(112))
-
-        viewModel.onEvent(HomeUiEvent.Restart)
-        advanceUntilIdle()
-
-        assertTrue(viewModel.uiState.value.moves.isEmpty())
-        assertEquals(Stone.BLACK, viewModel.uiState.value.nextStone)
-    }
-
-    @Test
-    fun initialScreenIsTheSetupPage() = runTest(mainRule.dispatcher) {
-        val viewModel = Environment().viewModel()
-
-        assertEquals(HomeStage.SETUP, viewModel.uiState.value.stage)
-    }
-
-    @Test
     fun settingsOpenAndCloseFollowEvents() = runTest(mainRule.dispatcher) {
         val viewModel = Environment().viewModel()
 
@@ -92,7 +35,7 @@ class HomeViewModelTest {
         viewModel.onEvent(HomeUiEvent.DismissSettings)
         advanceUntilIdle()
 
-        assertEquals(false, viewModel.uiState.value.isSettingsOpen)
+        assertFalse(viewModel.uiState.value.isSettingsOpen)
     }
 
     @Test
@@ -172,129 +115,46 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun aiAnswersPlayerMove() = runTest(mainRule.dispatcher) {
-        val environment = Environment()
-        environment.engine.result = AppResult.Success(EngineMove(x = 0, y = 0))
+    fun providerConfigIsLoadedAndSaved() = runTest(mainRule.dispatcher) {
+        val initial = ProviderConfig(apiKey = "sk-test", model = "deepseek-flash")
+        val environment = Environment(provider = FakeProviderSettingsRepository(initial))
         val viewModel = environment.viewModel()
-        viewModel.startGame()
-
-        viewModel.onEvent(HomeUiEvent.PlaceStone(112))
         advanceUntilIdle()
 
-        val state = viewModel.uiState.value
-        assertEquals(
-            listOf(BoardMove(112, Stone.BLACK), BoardMove(0, Stone.WHITE)),
-            state.moves,
+        assertEquals(initial, viewModel.uiState.value.provider)
+
+        viewModel.onEvent(
+            HomeUiEvent.SaveProvider(
+                ProviderConfig(apiKey = " sk-new ", baseUrl = " ", model = " ", systemPrompt = "hi"),
+            ),
         )
-        assertEquals(Stone.BLACK, state.nextStone)
-        assertFalse(state.aiThinking)
-        assertEquals(1, environment.engine.requests.size)
-    }
-
-    @Test
-    fun aiOpensWhenPlayerTakesWhite() = runTest(mainRule.dispatcher) {
-        val environment = Environment()
-        environment.engine.result = AppResult.Success(EngineMove(x = 7, y = 7))
-        val viewModel = environment.viewModel()
-
-        viewModel.startGame(playerStone = Stone.WHITE)
         advanceUntilIdle()
 
-        val state = viewModel.uiState.value
-        assertEquals(listOf(BoardMove(112, Stone.BLACK)), state.moves)
-        assertEquals(Stone.WHITE, state.nextStone)
-        assertFalse(state.aiThinking)
-        assertEquals(1, environment.engine.requests.size)
+        val saved = environment.provider.saved.single()
+        assertEquals("sk-new", saved.apiKey)
+        assertEquals(ProviderConfig.DEFAULT_BASE_URL, saved.baseUrl)
+        assertEquals(ProviderConfig.DEFAULT_MODEL, saved.model)
+        assertEquals("hi", saved.systemPrompt)
     }
 
-    @Test
-    fun playerCannotMoveWhileAiIsThinking() = runTest(mainRule.dispatcher) {
-        val gate = CompletableDeferred<Unit>()
-        val slowEngine = object : GomokuEngine {
-            override suspend fun bestMove(
-                stones: List<EngineStone>,
-                level: AiLevel,
-            ): AppResult<EngineMove> {
-                gate.await()
-                return AppResult.Success(EngineMove(x = 0, y = 0))
-            }
-
-            override fun close() = Unit
-        }
-        val viewModel = Environment().viewModel(slowEngine)
-        viewModel.startGame()
-
-        viewModel.onEvent(HomeUiEvent.PlaceStone(112))
-        advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.aiThinking)
-
-        // 引擎还没给结果：轮到 AI 时的点击必须被丢掉
-        viewModel.onEvent(HomeUiEvent.PlaceStone(50))
-        advanceUntilIdle()
-        assertEquals(listOf(BoardMove(112, Stone.BLACK)), viewModel.uiState.value.moves)
-
-        gate.complete(Unit)
-        advanceUntilIdle()
-        assertEquals(
-            listOf(BoardMove(112, Stone.BLACK), BoardMove(0, Stone.WHITE)),
-            viewModel.uiState.value.moves,
-        )
-        assertFalse(viewModel.uiState.value.aiThinking)
-    }
-
-    @Test
-    fun aiFailureIsExposedAndStopsThinking() = runTest(mainRule.dispatcher) {
-        val environment = Environment()
-        environment.engine.result = AppResult.Failure(AppError.Unknown)
-        val viewModel = environment.viewModel()
-        viewModel.startGame()
-
-        viewModel.onEvent(HomeUiEvent.PlaceStone(112))
-        advanceUntilIdle()
-
-        assertEquals(AppError.Unknown, viewModel.uiState.value.error)
-        assertFalse(viewModel.uiState.value.aiThinking)
-        assertTrue(viewModel.uiState.value.aiEnabled)
-    }
-
-    @Test
-    fun returningToSetupLeavesTheGame() = runTest(mainRule.dispatcher) {
-        val environment = Environment()
-        val viewModel = environment.viewModel()
-        viewModel.startGame()
-
-        viewModel.onEvent(HomeUiEvent.ReturnToSetup)
-        advanceUntilIdle()
-
-        assertEquals(HomeStage.SETUP, viewModel.uiState.value.stage)
-    }
-
-    private fun HomeViewModel.startGame(playerStone: Stone = Stone.BLACK) {
-        onEvent(HomeUiEvent.SelectPlayerStone(playerStone))
-        onEvent(HomeUiEvent.StartGame)
-    }
-
-    private fun HomeViewModel.startLocalGame() {
-        onEvent(HomeUiEvent.SelectLocalGame)
-        onEvent(HomeUiEvent.StartGame)
-    }
-
-    private class Environment {
+    private class Environment(
+        val provider: FakeProviderSettingsRepository = FakeProviderSettingsRepository(),
+    ) {
         val uiPreferences = FakeUiPreferencesRepository()
         val appLanguage = FakeAppLanguageRepository()
         val appUpdate = FakeAppUpdateRepository()
-        val engine = FakeGomokuEngine()
         val logger = object : Logger {
             override fun warn(message: String) = Unit
             override fun error(message: String, throwable: Throwable?) = Unit
         }
 
-        fun viewModel(engine: GomokuEngine = this.engine) = HomeViewModel(
+        fun viewModel() = HomeViewModel(
             uiPreferences,
             appLanguage,
             CheckForUpdateUseCase(appUpdate),
-            RequestAiMoveUseCase(engine),
             logger,
+            provider,
+            SaveProviderSettingsUseCase(provider),
         )
     }
 }

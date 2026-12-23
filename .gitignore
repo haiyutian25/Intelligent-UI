@@ -9,6 +9,8 @@ dist/
 **/.gradle/
 .kotlin/
 **/.kotlin/
+.nsh/
+**/.nsh/
 local.properties
 captures/
 *.hprof

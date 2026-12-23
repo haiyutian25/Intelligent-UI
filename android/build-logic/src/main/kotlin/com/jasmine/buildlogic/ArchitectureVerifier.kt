@@ -10,7 +10,7 @@ internal class ArchitectureVerifier(private val root: Project) {
 
     private val allowedMainDependencies = mapOf(
         ":app" to setOf(
-            ":feature:home", ":domain", ":data",
+            ":feature:home", ":feature:agent", ":domain", ":data",
             ":core:common", ":core:designsystem", ":core:ui", ":core:logger", ":core:network",
             ":core:database", ":core:datastore", ":core:workmanager",
         ),
@@ -20,6 +20,7 @@ internal class ArchitectureVerifier(private val root: Project) {
             ":core:workmanager", ":core:logger",
         ),
         ":feature:home" to featureDependencies(),
+        ":feature:agent" to featureDependencies(),
         ":core:common" to emptySet(),
         ":core:network" to setOf(":core:common", ":core:logger"),
         ":core:database" to setOf(":core:common", ":core:logger"),
@@ -30,7 +31,7 @@ internal class ArchitectureVerifier(private val root: Project) {
         ":core:workmanager" to setOf(":core:common", ":core:logger"),
         ":core:testing" to setOf(":core:common"),
         ":docs-test" to setOf(
-            ":feature:home", ":core:common", ":core:ui",
+            ":feature:home", ":feature:agent", ":core:common", ":core:ui",
         ),
     )
 
@@ -40,6 +41,7 @@ internal class ArchitectureVerifier(private val root: Project) {
         verifyMainSources()
         verifyManifestAndVersions()
         verifyManifestFiles(graph)
+        verifyTrackingFiles()
         if (failures.isNotEmpty()) {
             throw GradleException("Architecture verification failed:\n" + failures.joinToString("\n"))
         }
@@ -55,7 +57,12 @@ internal class ArchitectureVerifier(private val root: Project) {
     fun verifyPublicApi() {
         val snapshot = root.file("architecture/public-api.snapshot")
         val current = publicApiSnapshot()
-        if (!snapshot.isFile || snapshot.readText() != current) {
+        val snapshotText = if (snapshot.isFile) {
+            snapshot.readText().replace("\r\n", "\n").replace("\r", "\n")
+        } else {
+            null
+        }
+        if (snapshotText != current) {
             throw GradleException(
                 "REV-014: Public API snapshot mismatch. Review compatibility, then run " +
                     "./gradlew updatePublicApiSnapshot and include the change with an ADR.",
@@ -193,13 +200,21 @@ internal class ArchitectureVerifier(private val root: Project) {
                         "${file.path} -> ${declaration.kind} ${declaration.name}"
                 }
             }
-            if (file.infixPath().contains("/domain/")) {
+            val relative = file.infixPath()
+            if (relative.contains("/domain/")) {
                 val imports = Regex("(?m)^import\\s+([^\\s]+)").findAll(text).map { it.groupValues[1] }
+                val featureDir = relative.substringBefore("/com/")
+                val ownDomain = "com.jasmine.feature." + featureDir.substringAfterLast("/") + ".domain"
+                val allowedPrefixes = listOf(
+                    "kotlin.", "java.", "kotlinx.coroutines", "javax.inject",
+                    "com.jasmine.domain.", "com.jasmine.core.common.", ownDomain,
+                )
                 val invalid = imports.any { imported ->
-                    imported.startsWith("android.") || imported.startsWith("androidx.") ||
-                        imported.startsWith("com.jasmine.feature") || imported.startsWith("com.jasmine.core.ui")
+                    allowedPrefixes.none { prefix -> imported == prefix || imported.startsWith(prefix) }
                 }
-                expect("ARCH-013", !invalid) { "Feature-private Domain purity violation: ${file.path}" }
+                expect("ARCH-013", !invalid) {
+                    "Feature-private Domain purity violation (only Kotlin/Coroutines/javax.inject/domain/core:common allowed): ${file.path}"
+                }
             }
         }
         sourceFiles.forEach { file ->
@@ -284,6 +299,44 @@ internal class ArchitectureVerifier(private val root: Project) {
         }
     }
 
+    private fun verifyTrackingFiles() {
+        val rulesText = root.file("build-logic/architecture/rules.yaml").readText()
+        val requiredIds = (1..33).map { "ARCH-%03d".format(it) } +
+            (1..20).map { "REV-%03d".format(it) }
+        requiredIds.forEach { id ->
+            val line = rulesText.lineSequence().firstOrNull { Regex("\\bid:\\s*$id\\b").containsMatchIn(it) }
+            expect("ARCH/REV 追踪", line != null && "status: active" in line.orEmpty()) {
+                "Rule tracking is missing or inactive for $id in build-logic/architecture/rules.yaml"
+            }
+        }
+        val corePathsText = root.file("build-logic/architecture/core-paths.yaml").readText()
+        val entryPattern = Regex(
+            "\\{\\s*id:\\s*([^,]+),\\s*description:\\s*\"[^\"]+\",\\s*module:\\s*\"([^\"]+)\"," +
+                "\\s*test:\\s*\"([^\"]+)\",\\s*owner:\\s*([^,]+),\\s*gate:\\s*([^}]+)\\}",
+        )
+        val entries = entryPattern.findAll(corePathsText).toList()
+        expect("ARCH/十四.6", entries.isNotEmpty()) {
+            "build-logic/architecture/core-paths.yaml must register at least one core path"
+        }
+        entries.forEach { match ->
+            val id = match.groupValues[1].trim()
+            val module = match.groupValues[2].trim()
+            val test = match.groupValues[3].trim()
+            val gate = match.groupValues[5].trim()
+            expect("ARCH/十四.6", root.subprojects.any { it.path == module }) {
+                "Core path $id references unknown module $module"
+            }
+            val project = root.subprojects.firstOrNull { it.path == module }
+            val taskName = test.removePrefix("$module:")
+            expect("ARCH/十四.6", project != null && taskName.isNotEmpty() && taskName in project.tasks.names) {
+                "Core path $id references unknown test task $test"
+            }
+            expect("ARCH/十四.6", gate in setOf("PR", "Nightly", "Release")) {
+                "Core path $id has invalid gate $gate"
+            }
+        }
+    }
+
     private fun verifyManifestAndVersions() {
         val manifest = root.file("app/src/main/AndroidManifest.xml").readText()
         expect("ARCH-024", "WorkManagerInitializer" in manifest && "tools:node=\"remove\"" in manifest) {
@@ -301,11 +354,15 @@ internal class ArchitectureVerifier(private val root: Project) {
 
     private fun verifyManifestFiles(graph: Map<String, Set<String>>) {
         val yaml = root.file("build-logic/architecture/modules.yaml").readText()
+        val declaredMain = parseModulesMain(yaml)
         graph.forEach { (path, dependencies) ->
-            expect("ARCH-026", "  $path:" in yaml) { "Module missing from modules.yaml: $path" }
-            dependencies.forEach { dependency ->
-                expect("ARCH-026", dependency in yaml) { "Dependency missing from modules.yaml: $path -> $dependency" }
+            expect("ARCH-026", path in declaredMain) { "Module missing from modules.yaml: $path" }
+            expect("ARCH-026", declaredMain[path] == dependencies) {
+                "modules.yaml main dependencies mismatch for $path: declared=${declaredMain[path]}, actual=$dependencies"
             }
+        }
+        expect("ARCH-026", declaredMain.keys == graph.keys) {
+            "modules.yaml modules mismatch: ${declaredMain.keys} vs ${graph.keys}"
         }
         listOf("testFixtures", ":domain-testFixtures", ":core:testing").forEach { marker ->
             expect("ARCH-026", marker in yaml) { "Test-source variant missing from modules.yaml: $marker" }
@@ -314,13 +371,33 @@ internal class ArchitectureVerifier(private val root: Project) {
             dependencies.map { dependency -> "$path -> $dependency" }
         }.sorted().joinToString("\n", postfix = "\n")
         val snapshot = root.file("architecture/dependencies.snapshot")
-        expect("ARCH-026", snapshot.isFile && snapshot.readText().trimStart() == snapshotLines) {
+        val snapshotText = snapshot.readText().replace("\r\n", "\n").replace("\r", "\n").trimStart()
+        expect("ARCH-026", snapshot.isFile && snapshotText == snapshotLines) {
             "Dependency snapshot mismatch. Expected:\n$snapshotLines"
         }
         val docsTest = root.project(":docs-test")
         expect("ARCH-033", docsTest.file("src/main/kotlin").walkTopDown().any { it.extension == "kt" }) {
             ":docs-test must compile public reference code"
         }
+    }
+
+    private fun parseModulesMain(yaml: String): Map<String, Set<String>> {
+        val result = mutableMapOf<String, Set<String>>()
+        var currentModule: String? = null
+        yaml.lineSequence().forEach { line ->
+            val moduleMatch = Regex("^  (:[\\w:-]+):\\s*$").find(line)
+            if (moduleMatch != null) {
+                currentModule = moduleMatch.groupValues[1]
+                return@forEach
+            }
+            val mainMatch = Regex("^    main:\\s*\\[(.*)]\\s*$").find(line)
+            if (mainMatch != null && currentModule != null) {
+                val deps = mainMatch.groupValues[1].split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                result[currentModule!!] = deps
+                currentModule = null
+            }
+        }
+        return result
     }
 
     private data class TopLevelDeclaration(

@@ -1,6 +1,6 @@
-:app:src/main/kotlin/com/lhzkml/wuziqi/AppModule.kt: object AppModule
-:app:src/main/kotlin/com/lhzkml/wuziqi/JasmineApplication.kt: class JasmineApplication : Application(), Configuration.Provider
-:app:src/main/kotlin/com/lhzkml/wuziqi/MainActivity.kt: class MainActivity : AppCompatActivity()
+:app:src/main/kotlin/com/lhzkml/jasmineagent/AppModule.kt: object AppModule
+:app:src/main/kotlin/com/lhzkml/jasmineagent/JasmineApplication.kt: class JasmineApplication : Application(), Configuration.Provider
+:app:src/main/kotlin/com/lhzkml/jasmineagent/MainActivity.kt: class MainActivity : AppCompatActivity()
 :core:common:src/main/kotlin/com/jasmine/core/common/AppResult.kt: sealed interface AppResult<out T>
 :core:common:src/main/kotlin/com/jasmine/core/common/AppResult.kt: enum class NetworkKind(val transient: Boolean)
 :core:common:src/main/kotlin/com/jasmine/core/common/AppResult.kt: enum class AuthReason
@@ -67,7 +67,6 @@
 :data:src/main/kotlin/com/jasmine/data/di/DataStoreModule.kt: object DataStoreModule
 :data:src/main/kotlin/com/jasmine/data/di/DatabaseModule.kt: object DatabaseModule
 :data:src/main/kotlin/com/jasmine/data/di/UpdateEndpointsModule.kt: object UpdateEndpointsModule
-:data:src/main/kotlin/com/jasmine/data/engine/RapfiEngine.kt: class RapfiEngine @Inject constructor( @ApplicationContext private val context: Context, @IoDispatcher private val ioDispatcher: CoroutineDispatcher, private val logger: Logger, ) : GomokuEngine
 :data:src/main/kotlin/com/jasmine/data/local/FavoriteOutboxEntity.kt: data class FavoriteOutboxEntity( @androidx.room.PrimaryKey val idempotencyKey: String, val accountId: String, val generation: Long, val itemId: Long, val favorite: Boolean, )
 :data:src/main/kotlin/com/jasmine/data/local/ItemDao.kt: interface ItemDao
 :data:src/main/kotlin/com/jasmine/data/local/ItemEntity.kt: data class ItemEntity( val accountId: String, val id: Long, val title: String, val body: String, val isFavorite: Boolean, )
@@ -94,6 +93,7 @@
 :data:src/main/kotlin/com/jasmine/data/repository/AppLanguageRepositoryImpl.kt: class AppLanguageRepositoryImpl @Inject constructor() : AppLanguageRepository
 :data:src/main/kotlin/com/jasmine/data/repository/AppUpdateRepositoryImpl.kt: class AppUpdateRepositoryImpl @Inject constructor( @param:ApplicationContext private val context: Context, private val releaseApi: GitHubReleaseApi, @PublicClient private val client: OkHttpClient, @IoDispatcher private val ioDispatcher: CoroutineDispatcher, ) : AppUpdateRepository
 :data:src/main/kotlin/com/jasmine/data/repository/ItemRepositoryImpl.kt: class ItemRepositoryImpl @Inject constructor( private val itemApi: ItemApi, private val itemDao: ItemDao, private val outboxDao: OutboxDao, private val sessionRepository: SessionRepository, private val localErrorMapper: LocalErrorMapper, ) : ItemRepository
+:data:src/main/kotlin/com/jasmine/data/repository/ProviderSettingsRepositoryImpl.kt: class ProviderSettingsRepositoryImpl @Inject constructor( private val dataStore: DataStore<Preferences>, @ApplicationScope scope: CoroutineScope, private val localErrorMapper: LocalErrorMapper, private val logger: Logger, ) : ProviderSettingsRepository
 :data:src/main/kotlin/com/jasmine/data/repository/SessionRepositoryImpl.kt: class SessionRepositoryImpl @Inject constructor( private val dataStore: DataStore<Preferences>, private val authDataSource: DemoAuthDataSource, private val accountCleanup: AccountCleanup, private val localErrorMapper: LocalErrorMapper, @ApplicationScope applicationScope: CoroutineScope, ) : SessionRepository, TokenProvider
 :data:src/main/kotlin/com/jasmine/data/repository/UiPreferencesRepositoryImpl.kt: class UiPreferencesRepositoryImpl @Inject constructor( private val dataStore: DataStore<Preferences>, @ApplicationScope scope: CoroutineScope, private val localErrorMapper: LocalErrorMapper, private val logger: Logger, ) : UiPreferencesRepository
 :data:src/main/kotlin/com/jasmine/data/repository/WorkManagerSyncScheduler.kt: class WorkManagerSyncScheduler @Inject constructor( private val workManager: WorkManager, private val sessionRepository: SessionRepository, private val localErrorMapper: LocalErrorMapper, ) : SyncScheduler
@@ -101,16 +101,14 @@
 :domain:src/main/kotlin/com/jasmine/domain/model/AppLanguage.kt: enum class AppLanguage(val languageTag: String)
 :domain:src/main/kotlin/com/jasmine/domain/model/AppTheme.kt: enum class AppTheme
 :domain:src/main/kotlin/com/jasmine/domain/model/AppUpdateInfo.kt: data class AppUpdateInfo( val currentVersion: String, val latestVersion: String, val releaseTitle: String, val releaseNotes: String, val releaseUrl: String, val apkUrl: String? = null, val apkSizeBytes: Long? = null, val apkSha256: String? = null, val publishedAt: String = "", )
-:domain:src/main/kotlin/com/jasmine/domain/model/GomokuEngine.kt: enum class AiLevel
-:domain:src/main/kotlin/com/jasmine/domain/model/GomokuEngine.kt: data class EngineStone( val x: Int, val y: Int, val black: Boolean, )
-:domain:src/main/kotlin/com/jasmine/domain/model/GomokuEngine.kt: data class EngineMove( val x: Int, val y: Int, val winRate: Double? = null, )
 :domain:src/main/kotlin/com/jasmine/domain/model/Item.kt: data class Item( val id: Long, val title: String, val body: String, val isFavorite: Boolean, )
 :domain:src/main/kotlin/com/jasmine/domain/model/NavigationStyle.kt: enum class NavigationStyle
+:domain:src/main/kotlin/com/jasmine/domain/model/ProviderConfig.kt: data class ProviderConfig( val apiKey: String = "", val baseUrl: String = DEFAULT_BASE_URL, val model: String = DEFAULT_MODEL, val systemPrompt: String = DEFAULT_SYSTEM_PROMPT, )
 :domain:src/main/kotlin/com/jasmine/domain/model/SessionState.kt: sealed interface SessionState
 :domain:src/main/kotlin/com/jasmine/domain/repository/AppLanguageRepository.kt: interface AppLanguageRepository
 :domain:src/main/kotlin/com/jasmine/domain/repository/AppUpdateRepository.kt: interface AppUpdateRepository
-:domain:src/main/kotlin/com/jasmine/domain/repository/GomokuEngine.kt: interface GomokuEngine
 :domain:src/main/kotlin/com/jasmine/domain/repository/ItemRepository.kt: interface ItemRepository
+:domain:src/main/kotlin/com/jasmine/domain/repository/ProviderSettingsRepository.kt: interface ProviderSettingsRepository
 :domain:src/main/kotlin/com/jasmine/domain/repository/SessionRepository.kt: interface SessionRepository
 :domain:src/main/kotlin/com/jasmine/domain/repository/SyncScheduler.kt: interface SyncScheduler
 :domain:src/main/kotlin/com/jasmine/domain/repository/UiPreferencesRepository.kt: interface UiPreferencesRepository
@@ -119,10 +117,10 @@
 :domain:src/main/kotlin/com/jasmine/domain/usecase/LogoutUseCase.kt: class LogoutUseCase @Inject constructor( private val sessionRepository: SessionRepository, )
 :domain:src/main/kotlin/com/jasmine/domain/usecase/ObserveItemsUseCase.kt: class ObserveItemsUseCase @Inject constructor( private val repository: ItemRepository, )
 :domain:src/main/kotlin/com/jasmine/domain/usecase/RefreshItemsUseCase.kt: class RefreshItemsUseCase @Inject constructor( private val repository: ItemRepository, )
-:domain:src/main/kotlin/com/jasmine/domain/usecase/RequestAiMoveUseCase.kt: class RequestAiMoveUseCase @Inject constructor( private val engine: GomokuEngine, )
 :domain:src/main/kotlin/com/jasmine/domain/usecase/ResolveAccountUseCase.kt: class ResolveAccountUseCase @Inject constructor( private val sessionRepository: SessionRepository, )
 :domain:src/main/kotlin/com/jasmine/domain/usecase/SyncPendingItemsUseCase.kt: class SyncPendingItemsUseCase @Inject constructor( private val repository: ItemRepository, )
 :domain:src/main/kotlin/com/jasmine/domain/usecase/ToggleFavoriteUseCase.kt: class ToggleFavoriteUseCase @Inject constructor( private val repository: ItemRepository, private val syncScheduler: SyncScheduler, )
+:feature:agent:src/main/kotlin/com/jasmine/feature/agent/AgentNavigation.kt: fun AgentSlot(modifier: Modifier = Modifier)
 :feature:home:src/main/kotlin/com/jasmine/feature/home/HomeDeepLinks.kt: object HomeDeepLinks
 :feature:home:src/main/kotlin/com/jasmine/feature/home/HomeNavigation.kt: data object HomeRoute
-:feature:home:src/main/kotlin/com/jasmine/feature/home/HomeNavigation.kt: fun NavGraphBuilder.homeGraph()
+:feature:home:src/main/kotlin/com/jasmine/feature/home/HomeNavigation.kt: fun NavGraphBuilder.homeGraph( agentSlot: @Composable (Modifier) -> Unit, )

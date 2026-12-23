@@ -1,7 +1,6 @@
 package com.jasmine.data.di
 
 import com.jasmine.core.network.auth.TokenRefreshHandler
-import com.jasmine.data.engine.RapfiEngine
 import com.jasmine.data.remote.DemoTokenRefreshHandler
 import com.jasmine.data.remote.GitHubReleaseApi
 import com.jasmine.data.remote.GitHubReleaseApiImpl
@@ -9,10 +8,11 @@ import com.jasmine.data.remote.ItemApi
 import com.jasmine.data.remote.JsonPlaceholderItemApi
 import com.jasmine.data.repository.AppLanguageRepositoryImpl
 import com.jasmine.data.repository.AppUpdateRepositoryImpl
+import com.jasmine.data.repository.ProviderSettingsRepositoryImpl
 import com.jasmine.data.repository.UiPreferencesRepositoryImpl
 import com.jasmine.domain.repository.AppLanguageRepository
 import com.jasmine.domain.repository.AppUpdateRepository
-import com.jasmine.domain.repository.GomokuEngine
+import com.jasmine.domain.repository.ProviderSettingsRepository
 import com.jasmine.domain.repository.UiPreferencesRepository
 import dagger.Binds
 import dagger.Module
@@ -37,7 +37,9 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
-    abstract fun bindGomokuEngine(implementation: RapfiEngine): GomokuEngine
+    abstract fun bindProviderSettingsRepository(
+        implementation: ProviderSettingsRepositoryImpl,
+    ): ProviderSettingsRepository
 
     @Binds
     @Singleton

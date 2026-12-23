@@ -31,5 +31,6 @@ include(
     ":core:workmanager",
     ":core:testing",
     ":feature:home",
+    ":feature:agent",
     ":docs-test",
 )

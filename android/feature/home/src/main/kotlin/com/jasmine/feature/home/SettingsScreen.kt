@@ -1,6 +1,7 @@
 package com.jasmine.feature.home
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,6 +52,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,6 +84,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -98,6 +102,7 @@ import com.jasmine.domain.model.AppLanguage
 import com.jasmine.domain.model.AppUpdateInfo
 import com.jasmine.domain.model.AppTheme
 import com.jasmine.domain.model.NavigationStyle
+import com.jasmine.domain.model.ProviderConfig
 import kotlin.math.roundToInt
 
 /** 菜单卡片的细描边宽度。 */
@@ -110,12 +115,13 @@ internal enum class SettingsPage {
     NAVIGATION_STYLE,
     UPDATE,
     ABOUT,
+    PROVIDER,
 }
 
 /**
  * 设置：一个菜单页 + 每个功能一个子页面。
  *
- * 页面盖在棋盘页之上而不是替换它，所以返回时棋局还在。
+ * 页面盖在聊天主界面之上而不是替换它，所以返回时聊天记录还在。
  * 系统返回键先在子页面之间回退，再关闭设置。
  */
 @Composable
@@ -129,6 +135,8 @@ internal fun SettingsRoute(
     onDownloadUpdate: () -> Unit,
     onCancelUpdateDownload: () -> Unit,
     onInstallUpdate: (String) -> Unit,
+    provider: ProviderConfig = ProviderConfig(),
+    onSaveProvider: (ProviderConfig) -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.MENU) }
     // 子页面回菜单，菜单退出设置；系统返回键与悬浮按钮走同一条路径。
@@ -151,6 +159,7 @@ internal fun SettingsRoute(
                         onOpenNavigation = { page = SettingsPage.NAVIGATION_STYLE },
                         onOpenUpdate = { page = SettingsPage.UPDATE },
                         onOpenAbout = { page = SettingsPage.ABOUT },
+                        onOpenProvider = { page = SettingsPage.PROVIDER },
                     )
 
                     SettingsPage.LANGUAGE -> LanguagePage(
@@ -178,6 +187,11 @@ internal fun SettingsRoute(
                         currentVersion = state.currentVersion,
                         check = state.updateCheck,
                         onOpenUpdate = { page = SettingsPage.UPDATE },
+                    )
+
+                    SettingsPage.PROVIDER -> ProviderPage(
+                        provider = provider,
+                        onSave = onSaveProvider,
                     )
                 }
             }
@@ -213,6 +227,7 @@ private fun SettingsMenuPage(
     onOpenNavigation: () -> Unit,
     onOpenUpdate: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenProvider: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -250,6 +265,18 @@ private fun SettingsMenuPage(
 
             SettingsSectionLabel(text = stringResource(R.string.settings_section_other))
             SettingsGroup {
+                SettingsMenuRow(
+                    icon = LucideR.drawable.lucide_ic_key,
+                    title = stringResource(R.string.settings_provider),
+                    trailing = if (state.provider.isConfigured) {
+                        state.provider.model
+                    } else {
+                        stringResource(R.string.settings_provider_unconfigured)
+                    },
+                    warn = !state.provider.isConfigured,
+                    onClick = onOpenProvider,
+                )
+                SettingsGroupDivider()
                 SettingsMenuRow(
                     icon = LucideR.drawable.lucide_ic_refresh_cw,
                     title = stringResource(R.string.settings_update),
@@ -1302,37 +1329,6 @@ private fun TechGlyph(tech: Tech, modifier: Modifier = Modifier) {
                 drawPath(line(2f, 13f, 9f, 17f), color, style = pen)
                 drawPath(line(9f, 17f, 16f, 13f), color, style = pen)
             }
-
-            Tech.RAPFI -> {
-                // 斜向三颗棋子，表示五子连珠
-                drawCircle(
-                    color = color,
-                    radius = 2.2f * unit,
-                    center = Offset(4f * unit, 13f * unit),
-                    style = pen,
-                )
-                drawCircle(
-                    color = color,
-                    radius = 2.2f * unit,
-                    center = Offset(9f * unit, 9f * unit),
-                    style = pen,
-                )
-                drawCircle(
-                    color = color,
-                    radius = 2.2f * unit,
-                    center = Offset(14f * unit, 5f * unit),
-                    style = pen,
-                )
-            }
-
-            Tech.CPP -> {
-                // 代码尖括号 </>，表示 JNI 后面的 C++ 引擎
-                drawPath(line(7f, 4f, 2.5f, 9f), color, style = pen)
-                drawPath(line(2.5f, 9f, 7f, 14f), color, style = pen)
-                drawPath(line(11f, 4f, 15.5f, 9f), color, style = pen)
-                drawPath(line(15.5f, 9f, 11f, 14f), color, style = pen)
-                drawPath(line(9f, 15.5f, 9f, 2.5f), color, style = pen)
-            }
         }
     }
 }
@@ -1354,8 +1350,6 @@ private fun UpdateCheckUi.trailingLabel(): String? = when (this) {
 private enum class Tech(val label: String) {
     KOTLIN("Kotlin"),
     COMPOSE("Jetpack Compose"),
-    RAPFI("Rapfi"),
-    CPP("C++ / JNI"),
 }
 
 // 花瓣与花蕊的颜色写在 jasmine_flower.xml 里，和源文件 moli-jasmine.svg 一一对应
@@ -1432,6 +1426,97 @@ private fun SettingsOptionRow(
             } else {
                 // 未选中时占同宽，避免文字换行位置跳动
                 Box(Modifier.width(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+/** 供应商设置：配置基础 Agent Loop 使用的 API Key、接口地址、模型与系统提示词。 */
+private fun ProviderPage(
+    provider: ProviderConfig,
+    onSave: (ProviderConfig) -> Unit,
+) {
+    val context = LocalContext.current
+    var apiKey by rememberSaveable { mutableStateOf(provider.apiKey) }
+    var baseUrl by rememberSaveable { mutableStateOf(provider.baseUrl) }
+    var model by rememberSaveable { mutableStateOf(provider.model) }
+    var systemPrompt by rememberSaveable { mutableStateOf(provider.systemPrompt) }
+
+    LaunchedEffect(provider) {
+        apiKey = provider.apiKey
+        baseUrl = provider.baseUrl
+        model = provider.model
+        systemPrompt = provider.systemPrompt
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        SettingsHeader(title = stringResource(R.string.settings_provider))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_provider_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.settings_provider_api_key)) },
+                placeholder = { Text("sk-...") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                shape = MaterialTheme.shapes.large,
+            )
+            OutlinedTextField(
+                value = baseUrl,
+                onValueChange = { baseUrl = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.settings_provider_base_url)) },
+                placeholder = { Text(ProviderConfig.DEFAULT_BASE_URL) },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+            )
+            OutlinedTextField(
+                value = model,
+                onValueChange = { model = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.settings_provider_model)) },
+                placeholder = { Text(ProviderConfig.DEFAULT_MODEL) },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+            )
+            OutlinedTextField(
+                value = systemPrompt,
+                onValueChange = { systemPrompt = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.settings_provider_system_prompt)) },
+                placeholder = { Text(ProviderConfig.DEFAULT_SYSTEM_PROMPT) },
+                minLines = 3,
+                maxLines = 5,
+                shape = MaterialTheme.shapes.large,
+            )
+            Button(
+                onClick = {
+                    onSave(ProviderConfig(apiKey, baseUrl, model, systemPrompt))
+                    Toast.makeText(context, "供应商设置已保存", Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_provider_save),
+                    style = MaterialTheme.typography.titleMedium,
+                )
             }
         }
     }

@@ -31,18 +31,16 @@ import java.io.File
 
 @Composable
 internal fun HomeScreen(
+    agentSlot: @Composable (Modifier) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
 
-    // 系统返回：设置页先退回棋盘，棋盘再退回主界面，避免直接退出应用
+    // 系统返回：设置页先退回聊天主界面，避免直接退出应用
     BackHandler(enabled = state.isSettingsOpen) {
         viewModel.onEvent(HomeUiEvent.DismissSettings)
-    }
-    BackHandler(enabled = !state.isSettingsOpen && state.stage == HomeStage.BOARD) {
-        viewModel.onEvent(HomeUiEvent.ReturnToSetup)
     }
 
     // 待安装的 APK：拿到路径就交给系统安装器，然后清空，避免重组时重复拉起
@@ -68,14 +66,7 @@ internal fun HomeScreen(
     Box(Modifier.fillMaxSize()) {
         HomeScreenContent(
             state = state,
-            onSelectAiLevel = { level -> viewModel.onEvent(HomeUiEvent.SelectAiLevel(level)) },
-            onSelectPlayerStone = { stone -> viewModel.onEvent(HomeUiEvent.SelectPlayerStone(stone)) },
-            onSelectLocalGame = { viewModel.onEvent(HomeUiEvent.SelectLocalGame) },
-            onStartGame = { viewModel.onEvent(HomeUiEvent.StartGame) },
-            onReturnToSetup = { viewModel.onEvent(HomeUiEvent.ReturnToSetup) },
-            onPlaceStone = { index -> viewModel.onEvent(HomeUiEvent.PlaceStone(index)) },
-            onUndo = { viewModel.onEvent(HomeUiEvent.Undo) },
-            onRestart = { viewModel.onEvent(HomeUiEvent.Restart) },
+            agentSlot = agentSlot,
             onOpenSettings = { viewModel.onEvent(HomeUiEvent.OpenSettings) },
             onDismissSettings = { viewModel.onEvent(HomeUiEvent.DismissSettings) },
             onSelectNavigationStyle = { style -> viewModel.onEvent(HomeUiEvent.SetNavigationStyle(style)) },
@@ -88,14 +79,14 @@ internal fun HomeScreen(
             onCancelUpdateDownload = { viewModel.onEvent(HomeUiEvent.CancelUpdateDownload) },
             onInstallUpdate = { path -> viewModel.onEvent(HomeUiEvent.InstallUpdate(path)) },
             onDismissError = { viewModel.onEvent(HomeUiEvent.DismissError) },
-            onRecoverBlockedActions = { viewModel.onEvent(HomeUiEvent.RecoverBlockedActions) },
+            onSaveProvider = { config -> viewModel.onEvent(HomeUiEvent.SaveProvider(config)) },
         )
 
         FloatingNav(
             tabs = NavTab.entries,
-            selectedIndex = if (state.isSettingsOpen) NavTab.SETTINGS.ordinal else NavTab.BOARD.ordinal,
+            selectedIndex = if (state.isSettingsOpen) NavTab.SETTINGS.ordinal else NavTab.CHAT.ordinal,
             label = { tab -> stringResource(tab.titleRes) },
-            icon = { tab -> if (tab == NavTab.BOARD) NavIcons.Home else NavIcons.Orders },
+            icon = { tab -> if (tab == NavTab.CHAT) NavIcons.Home else NavIcons.Orders },
             state = navState,
             style = FloatingNavStyle(
                 barStyle = if (state.navigationStyle == NavigationStyle.SPRING) {
@@ -136,7 +127,7 @@ internal fun HomeScreen(
 
 /** 悬浮导航的两个目标页。 */
 private enum class NavTab(val titleRes: Int) {
-    BOARD(R.string.nav_board),
+    CHAT(R.string.nav_chat),
     SETTINGS(R.string.settings_title),
 }
 
