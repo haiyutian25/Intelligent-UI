@@ -30,10 +30,12 @@ class AgentViewModelTest {
         {"done": 3}
         ```
         ```nsh
-        <Card title="任务">
-          <Progress value={60} />
-          <Checkbox checked={true}>需求分析</Checkbox>
-        </Card>
+        <card gap={2}>
+          <ChecklistWidget
+            sections={[{ name: "任务", items: ["需求分析"] }]}
+          />
+          <text>完成度：60%</text>
+        </card>
         ```
     """.trimIndent()
 
@@ -56,8 +58,10 @@ class AgentViewModelTest {
         assertTrue(last.segments.any { it is ChatSegment.Markdown })
         assertTrue(last.segments.any { it is ChatSegment.Json && it.pretty != null })
         val nsh = last.segments.filterIsInstance<ChatSegment.Nsh>().single()
-        assertNotNull(nsh.js)
-        assertTrue(nsh.js!!.contains("__ui(\"Card\""))
+        assertNotNull(nsh.program)
+        assertTrue(nsh.program!!.contains("__ui(\"ChecklistWidget\""))
+        assertFalse(nsh.program!!.contains("__registerDilComponent"))
+        assertFalse(nsh.program!!.contains("nsh:rt"))
         assertTrue(nsh.complete)
         assertFalse(viewModel.uiState.value.busy)
         assertEquals(config, agent.lastConfig)

@@ -1,15 +1,28 @@
+/// <reference path="./nsh-rt.d.ts" />
 import {
   type JSX,
   List,
   mount,
-  nativeComponent,
   signal,
+  type Signal,
   Text,
   View,
   type TextStyle,
   type ViewStyle,
 } from "nsh";
 import { host } from "nsh";
+import {
+  append as rtAppend,
+  bindProp as rtBindProp,
+  component as rtComponent,
+  cond as rtCond,
+  element as rtElement,
+  insert as rtInsert,
+  prop as rtProp,
+  text as rtText,
+} from "nsh:rt";
+import Sval from "./vendor/sval.js";
+import { createDilRuntime } from "./dil-runtime.js";
 
 type Palette = {
   background: string;
@@ -44,7 +57,7 @@ type NshSegment = {
   id: string;
   type: "nsh";
   source: string;
-  js: string | null;
+  program: string | null;
   error: string | null;
   complete: boolean;
 };
@@ -86,18 +99,60 @@ const DARK: Palette = {
   error: "#F2B8B5",
 };
 
-const DynamicUIHost = nativeComponent<
+const dilRuntime = createDilRuntime(
   {
-    blockId: string;
-    js: string;
-    complete: boolean;
-    paletteJson: string;
-    dark: boolean;
+    signal,
+    computed: undefined,
+    effect: undefined,
+    batch: undefined,
+    host,
+    element: rtElement,
+    prop: rtProp,
+    bindProp: rtBindProp,
+    append: rtAppend,
+    insert: rtInsert,
+    cond: rtCond,
+    text: rtText,
+    component: rtComponent,
   },
-  {}
->("intelligent-ui", {
-  props: ["blockId", "js", "complete", "paletteJson", "dark"],
-});
+  Sval,
+);
+
+const dilProgramSignals = new Map<string, Signal<string>>();
+
+function dilProgramSignal(id: string): Signal<string> {
+  let sig = dilProgramSignals.get(id);
+  if (!sig) {
+    sig = signal("");
+    dilProgramSignals.set(id, sig);
+  }
+  return sig;
+}
+
+function syncDilPrograms(messages: Message[], dark: boolean): void {
+  dilRuntime.setTheme(dark);
+  for (const message of messages) {
+    for (const segment of message.segments) {
+      if (segment.type !== "nsh") {
+        continue;
+      }
+      const sig = dilProgramSignal(segment.id);
+      const next = segment.program ?? "";
+      if (sig() !== next) {
+        sig.set(next);
+      }
+    }
+  }
+}
+
+function DynamicBlock(props: { blockId: string }): any {
+  const rawId: unknown = props.blockId;
+  const blockId = String(typeof rawId === "function" ? (rawId as () => unknown)() : rawId);
+  const root = rtElement("view");
+  rtProp(root, "style", { width: "100%" });
+  rtInsert(root, () => dilRuntime.renderProgram(blockId, dilProgramSignal(blockId)()));
+  return root;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -138,7 +193,7 @@ function normalizeSegment(raw: unknown, index: number): Segment | null {
       id,
       type: "nsh",
       source: stringOr(raw.source, ""),
-      js: typeof raw.js === "string" && raw.js.length > 0 ? raw.js : null,
+      program: typeof raw.program === "string" && raw.program.length > 0 ? raw.program : null,
       error: typeof raw.error === "string" ? raw.error : null,
       complete,
     };
@@ -671,17 +726,13 @@ function JsonBlock(props: { segment: () => JsonSegment; p: () => Palette }): JSX
 
 function NshBlock(props: {
   segment: () => NshSegment;
-  paletteJson: () => string;
-  dark: () => boolean;
   p: () => Palette;
 }): JSX.Element {
   const segment = props.segment;
   const p = props.p;
-  const paletteJson = props.paletteJson;
-  const dark = props.dark;
-  const hasJs = (): boolean => segment().js !== null;
-  const hasError = (): boolean => segment().js === null && segment().error !== null;
-  const isPlaceholder = (): boolean => segment().js === null && segment().error === null;
+  const hasProgram = (): boolean => segment().program !== null;
+  const hasError = (): boolean => segment().program === null && segment().error !== null;
+  const isPlaceholder = (): boolean => segment().program === null && segment().error === null;
   const errorText = (): string => segment().error ?? "";
   const placeholderText = (): string => (segment().complete ? "动态界面为空" : "正在编译动态界面…");
   const errorBoxStyle = (): ViewStyle => ({
@@ -711,17 +762,20 @@ function NshBlock(props: {
     paddingVertical: 14,
   });
   const placeholderStyle = (): TextStyle => ({ fontSize: 12, color: p().muted });
+  const blockCardStyle = (): ViewStyle => ({
+    width: "100%",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: p().border,
+    backgroundColor: p().surface,
+    overflow: "hidden",
+  });
   return (
     <View style={{ width: "100%" }}>
-      <If when={hasJs()}>
-        <DynamicUIHost
-          blockId={segment().id}
-          js={segment().js ?? ""}
-          complete={segment().complete}
-          paletteJson={paletteJson()}
-          dark={dark()}
-          style={{ width: "100%" }}
-        />
+      <If when={hasProgram()}>
+        <View style={blockCardStyle()}>
+          <DynamicBlock blockId={segment().id} />
+        </View>
       </If>
       <If when={hasError()}>
         <View style={errorBoxStyle()}>
@@ -741,13 +795,11 @@ function NshBlock(props: {
 type SegmentRowProps = {
   segment: () => Segment;
   palette: () => Palette;
-  dark: () => boolean;
 };
 
 function SegmentRow(props: SegmentRowProps): JSX.Element {
   const segment = props.segment;
   const palette = props.palette;
-  const dark = props.dark;
   const markdownText = (): string => {
     const seg = segment();
     return seg.type === "markdown" ? seg.text : "";
@@ -760,7 +812,6 @@ function SegmentRow(props: SegmentRowProps): JSX.Element {
     const seg = segment();
     return seg.type === "code" ? seg.text : "";
   };
-  const paletteJson = (): string => JSON.stringify(palette());
   return (
     <View style={{ width: "100%" }}>
       <If when={segment().type === "markdown"}>
@@ -773,7 +824,7 @@ function SegmentRow(props: SegmentRowProps): JSX.Element {
         <CodeBlock language={codeLanguage} text={codeText} p={palette} />
       </If>
       <If when={segment().type === "nsh"}>
-        <NshBlock segment={() => segment() as NshSegment} paletteJson={paletteJson} dark={dark} p={palette} />
+        <NshBlock segment={() => segment() as NshSegment} p={palette} />
       </If>
     </View>
   );
@@ -835,7 +886,7 @@ function ChatRow(props: ChatRowProps): JSX.Element {
           </If>
           <If when={hasSegments()}>
             <Each of={m().segments} key={(segment) => segment.id}>
-              {(segment) => <SegmentRow segment={segment} palette={p} dark={d} />}
+              {(segment) => <SegmentRow segment={segment} palette={p} />}
             </Each>
           </If>
           <If when={hasFallback()}>
@@ -849,6 +900,7 @@ function ChatRow(props: ChatRowProps): JSX.Element {
 
 function ChatApp(): JSX.Element {
   const initial = normalizeChat(host.params);
+  syncDilPrograms(initial.messages, initial.dark);
   const chat = signal<ChatState>(initial);
   const paletteSignal = signal<Palette>(initial.palette);
   const darkSignal = signal<boolean>(initial.dark);
@@ -858,6 +910,7 @@ function ChatApp(): JSX.Element {
       return;
     }
     const next = normalizeChat(payload);
+    syncDilPrograms(next.messages, next.dark);
     const previous = chat();
     const nextPaletteJson = JSON.stringify(next.palette);
     const previousPaletteJson = JSON.stringify(previous.palette);
@@ -903,7 +956,7 @@ function ChatApp(): JSX.Element {
         each={rows()}
         keyExtractor={(item) => item.id}
         style={{ flex: 1, width: "100%" }}
-        contentStyle={{ paddingTop: 72, paddingHorizontal: 16, paddingBottom: 8, gap: 12 }}
+        contentStyle={{ paddingTop: 72, paddingHorizontal: 10, paddingBottom: 8, gap: 12 }}
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 80, animated: true }}
         scrollbar={false}
       >

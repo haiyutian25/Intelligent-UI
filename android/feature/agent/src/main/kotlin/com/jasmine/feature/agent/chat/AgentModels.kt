@@ -51,7 +51,8 @@ internal sealed interface ChatSegment {
     data class Nsh(
         override val id: String,
         val source: String,
-        val js: String?,
+        /** 编译后的 DIL 程序体（由外层 NSH 的 Sval 解释器直接执行）。 */
+        val program: String?,
         val error: String?,
         override val complete: Boolean,
     ) : ChatSegment

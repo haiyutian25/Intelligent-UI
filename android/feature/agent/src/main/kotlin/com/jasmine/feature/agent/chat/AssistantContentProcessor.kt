@@ -6,9 +6,9 @@ import kotlinx.serialization.json.JsonElement
 
 /**
  * 把 assistant 原始混合文本处理成展示分段：
- * Markdown / JSON / 通用代码块 / 已编译的 NSH 动态界面。
+ * Markdown / JSON / 通用代码块 / 已编译的 DIL 动态界面程序。
  *
- * 流式中间态编译失败时保留同一分段上一次成功编译的 JS，避免界面闪烁或回退；
+ * 流式阶段只重新编译内容发生变化的 ```nsh 分段；编译失败时保留同一分段上一次成功结果；
  * 最终态编译失败则给出明确错误，交给上层显示编译失败卡片。
  */
 internal object AssistantContentProcessor {
@@ -26,13 +26,21 @@ internal object AssistantContentProcessor {
         val parsed = MixedContentParser.parse(raw)
         return parsed.mapIndexed { index, segment ->
             val id = "m$messageId-b$index"
+            val previousSegment = previous.firstOrNull { it.id == id }
             when (segment.kind) {
                 MixedSegmentKind.MARKDOWN -> ChatSegment.Markdown(
                     id = id,
                     text = segment.content,
                 )
 
-                MixedSegmentKind.JSON -> buildJsonSegment(id, segment.content, complete)
+                MixedSegmentKind.JSON -> {
+                    val previousJson = previousSegment as? ChatSegment.Json
+                    if (previousJson != null && previousJson.text == segment.content && previousJson.complete == complete) {
+                        previousJson
+                    } else {
+                        buildJsonSegment(id, segment.content, complete)
+                    }
+                }
 
                 MixedSegmentKind.CODE -> ChatSegment.Code(
                     id = id,
@@ -41,7 +49,7 @@ internal object AssistantContentProcessor {
                     complete = complete && segment.complete,
                 )
 
-                MixedSegmentKind.NSH -> buildNshSegment(id, segment.content, complete, previous)
+                MixedSegmentKind.NSH -> buildNshSegment(id, segment.content, complete, previousSegment)
             }
         }
     }
@@ -70,23 +78,26 @@ internal object AssistantContentProcessor {
         id: String,
         source: String,
         complete: Boolean,
-        previous: List<ChatSegment>,
+        previousSegment: ChatSegment?,
     ): ChatSegment.Nsh {
-        val previousNsh = previous.firstOrNull { it.id == id && it is ChatSegment.Nsh } as? ChatSegment.Nsh
+        val previousNsh = previousSegment as? ChatSegment.Nsh
+        if (previousNsh != null && previousNsh.source == source && previousNsh.complete == complete) {
+            return previousNsh
+        }
         return when (val result = TsxUiCompiler.compile(source, allowAutoClose = !complete)) {
             is UiCompileResult.Success -> ChatSegment.Nsh(
                 id = id,
                 source = source,
-                js = result.js,
+                program = result.program,
                 error = null,
                 complete = complete,
             )
 
             is UiCompileResult.Failure -> when {
-                !complete && previousNsh?.js != null -> ChatSegment.Nsh(
+                !complete && previousNsh?.program != null -> ChatSegment.Nsh(
                     id = id,
                     source = source,
-                    js = previousNsh.js,
+                    program = previousNsh.program,
                     error = null,
                     complete = false,
                 )
@@ -94,7 +105,7 @@ internal object AssistantContentProcessor {
                 complete -> ChatSegment.Nsh(
                     id = id,
                     source = source,
-                    js = null,
+                    program = null,
                     error = result.message,
                     complete = true,
                 )
@@ -102,7 +113,7 @@ internal object AssistantContentProcessor {
                 else -> ChatSegment.Nsh(
                     id = id,
                     source = source,
-                    js = null,
+                    program = null,
                     error = null,
                     complete = false,
                 )

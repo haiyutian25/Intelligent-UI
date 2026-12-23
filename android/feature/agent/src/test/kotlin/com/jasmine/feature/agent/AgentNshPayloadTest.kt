@@ -33,7 +33,7 @@ class AgentNshPayloadTest {
                         ChatSegment.Nsh(
                             id = "m2-b2",
                             source = "<Card/>",
-                            js = "// compiled",
+                            program = "return __ui(\"card\", {});",
                             error = null,
                             complete = true,
                         ),
@@ -75,7 +75,8 @@ class AgentNshPayloadTest {
         assertTrue((json["pretty"] as String).contains("\"a\": 1"))
         val nsh = segments[2] as Map<*, *>
         assertEquals("nsh", nsh["type"])
-        assertEquals("// compiled", nsh["js"])
+        assertEquals("return __ui(\"card\", {});", nsh["program"])
+        assertFalse(nsh.containsKey("js"))
         assertEquals("<Card/>", nsh["source"])
         assertEquals(true, nsh["complete"])
 

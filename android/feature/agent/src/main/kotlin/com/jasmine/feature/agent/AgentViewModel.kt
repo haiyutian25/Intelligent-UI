@@ -67,9 +67,18 @@ internal class AgentViewModel @Inject constructor(
                         ChatMessage(id = assistantId, role = ChatRole.ASSISTANT, text = ""),
                     ),
                 )
+                val pending = StringBuilder()
+                var lastFlush = 0L
                 when (val result = agentLoop.runTurn(config, history) { delta ->
                     if (delta.isNotEmpty()) {
-                        dispatch(AgentMutation.ChatMessageDelta(assistantId, delta))
+                        pending.append(delta)
+                        val now = System.nanoTime()
+                        if (now - lastFlush >= STREAM_FLUSH_INTERVAL_NS) {
+                            val chunk = pending.toString()
+                            pending.setLength(0)
+                            lastFlush = now
+                            dispatch(AgentMutation.ChatMessageDelta(assistantId, chunk))
+                        }
                     }
                 }) {
                     is AppResult.Success -> {
@@ -77,6 +86,10 @@ internal class AgentViewModel @Inject constructor(
                     }
 
                     is AppResult.Failure -> {
+                        if (pending.isNotEmpty()) {
+                            dispatch(AgentMutation.ChatMessageDelta(assistantId, pending.toString()))
+                            pending.setLength(0)
+                        }
                         dispatch(AgentMutation.ChatReplyFailed(id = assistantId, error = result.error))
                     }
                 }
@@ -106,5 +119,10 @@ internal class AgentViewModel @Inject constructor(
 
     private fun dispatch(mutation: AgentMutation) {
         writeState { AgentReducer.reduce(it, mutation) }
+    }
+
+    private companion object {
+        /** 流式增量合并间隔：约 16 帧/秒刷新 UI，避免每个 token 都触发重组与编译。 */
+        const val STREAM_FLUSH_INTERVAL_NS = 60_000_000L
     }
 }

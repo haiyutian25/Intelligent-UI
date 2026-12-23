@@ -9,93 +9,93 @@ import org.junit.Test
 
 class TsxUiCompilerTest {
     @Test
-    fun compilesUserExampleCardFragment() {
+    fun compilesDilPrimitiveAndRestoredComponentFragment() {
         val source = """
-            <Card title="今日任务">
-              <Progress value={80} />
-              <Text>完成度：80%</Text>
-              <Checkbox checked={true}>需求分析</Checkbox>
-              <Checkbox checked={true}>界面设计</Checkbox>
-              <Checkbox checked={false}>功能测试</Checkbox>
-              <Chart
-                type="bar"
-                data={[
-                  { name: "周一", value: 12 },
-                  { name: "周二", value: 18 }
+            <card gap={2}>
+              <title size="lg">今日任务</title>
+              <ChecklistWidget
+                sections={[
+                  { name: "任务", items: ["需求分析", "界面设计", "功能测试"] }
                 ]}
               />
-              <Input placeholder="输入任务名称" />
-              <Button action="add_task">添加任务</Button>
-            </Card>
+              <row gap={2} align="center">
+                <text>完成度：80%</text>
+                <badge>进行中</badge>
+              </row>
+              <button onClick={() => GenUI.issueNewTurn("继续")}>添加任务</button>
+            </card>
         """.trimIndent()
 
         val result = TsxUiCompiler.compile(source)
         assertTrue(result is UiCompileResult.Success)
-        val js = (result as UiCompileResult.Success).js
-        assertTrue(js.contains("import * as __rt from \"nsh:rt\";"))
-        assertTrue(js.contains("mount(function __JasmineRoot() {"))
-        assertTrue(js.contains("return __wrapRoot(__root);"))
-        assertTrue(js.contains("__ui(\"Card\", { \"title\": \"今日任务\" }"))
-        assertTrue(js.contains("__ui(\"Progress\", { \"value\": () => (80) })"))
-        assertTrue(js.contains("__ui(\"Checkbox\", { \"checked\": () => (true) }, \"需求分析\")"))
-        assertTrue(js.contains("\"action\": \"add_task\""))
-        assertTrue(js.contains("\"placeholder\": \"输入任务名称\""))
-        assertTrue(js.contains("\"type\": \"bar\""))
-        assertTrue(js.contains("name: \"周一\""))
-        assertTrue(js.contains("function __Checkbox("))
-        assertTrue(js.contains("function __Chart("))
+        val js = (result as UiCompileResult.Success).program
+        assertTrue(js.contains("__ui(\"card\", { \"gap\": (2) }"))
+        assertTrue(js.contains("__ui(\"ChecklistWidget\", { \"sections\": ([") )
+        assertTrue(js.contains("__ui(\"title\", { \"size\": \"lg\" }, \"今日任务\")"))
+        assertTrue(js.contains("\"onClick\": (() => GenUI.issueNewTurn(\"继续\"))"))
+        // 编译产物只包含模型程序体；DIL 运行时与 Sval 解释器常驻外层 NSH bundle
+        assertTrue(js.trimEnd().endsWith(");"))
+        assertFalse(js.contains("import "))
+        assertFalse(js.contains("__dilInstances"))
+        assertFalse(js.contains("nsh:rt"))
+        assertFalse(js.contains("mount("))
+        // 新 DIL 运行时直接接收原始值，不再为属性/子表达式包一层 accessor 函数
+        assertFalse(js.contains("\"gap\": () =>"))
+        assertFalse(js.contains("function __Checkbox("))
+        assertFalse(js.contains("function __Chart("))
     }
 
     @Test
-    fun supportsStateDeclarationsAndEvents() {
+    fun supportsDilHookFunctionComponentsAndEvents() {
         val source = """
-            const done = signal(true);
-            const label = computed(() => done() ? "已完成" : "未完成");
-            <Card title="交互示例">
-              <Checkbox checked={done()} onChange={(e) => done.set(e.checked)}>任务</Checkbox>
-              <Text>{label()}</Text>
-              <Button onPress={() => done.set(!done())}>切换</Button>
-            </Card>
+            function Counter() {
+              const [count, setCount] = DIL.useState(0);
+              return (
+                <row gap={1} align="center">
+                  <text>{count}</text>
+                  <button onClick={() => setCount(count + 1)}>加一</button>
+                </row>
+              );
+            }
+            return <Counter />;
         """.trimIndent()
 
         val result = TsxUiCompiler.compile(source)
         assertTrue(result is UiCompileResult.Success)
-        val js = (result as UiCompileResult.Success).js
-        assertTrue(js.contains("const done = signal(true);"))
-        assertTrue(js.contains("const label = computed(() => done() ? \"已完成\" : \"未完成\");"))
-        assertTrue(js.contains("\"checked\": () => (done())"))
-        // 事件处理器必须保持为函数，不能再包一层 accessor
-        assertTrue(js.contains("\"onChange\": ((e) => done.set(e.checked))"))
-        assertTrue(js.contains("\"onPress\": (() => done.set(!done()))"))
-        assertTrue(js.contains("return (__ui(\"Card\""))
+        val js = (result as UiCompileResult.Success).program
+        assertTrue(js.contains("function Counter() {"))
+        assertTrue(js.contains("const [count, setCount] = DIL.useState(0);"))
+        assertTrue(js.contains("\"onClick\": (() => setCount(count + 1))"))
+        assertTrue(js.contains("__ui(\"row\", { \"gap\": (1), \"align\": \"center\" }"))
+        assertTrue(js.contains("__ui((typeof Counter !== \"undefined\" ? Counter : \"Counter\"), {  })"))
     }
 
     @Test
-    fun supportsReturnStatementAndFunctionComponents() {
+    fun supportsReturnStatementAndNestedComponents() {
         val source = """
             function BadgeRow() {
-              return <Row><Text>子组件</Text></Row>;
+              return <row><text>子组件</text></row>;
             }
-            return <Stack><BadgeRow /></Stack>;
+            return <col><BadgeRow /></col>;
         """.trimIndent()
 
         val result = TsxUiCompiler.compile(source)
         assertTrue(result is UiCompileResult.Success)
-        val js = (result as UiCompileResult.Success).js
+        val js = (result as UiCompileResult.Success).program
         assertTrue(js.contains("function BadgeRow() {"))
-        assertTrue(js.contains("return __ui(\"Row\""))
-        assertTrue(js.contains("return __ui(\"Stack\""))
+        assertTrue(js.contains("return __ui(\"row\""))
+        assertTrue(js.contains("return __ui(\"col\""))
         assertTrue(js.contains("__ui((typeof BadgeRow !== \"undefined\" ? BadgeRow : \"BadgeRow\"), {  })"))
     }
 
     @Test
     fun autoClosesIncompleteStreamingTagsButRejectsBrokenAttribute() {
-        val streaming = "<Card title=\"流式\"><Progress value={40} />"
+        val streaming = "<card gap={2}><text>流式"
         val ok = TsxUiCompiler.compile(streaming)
         assertTrue(ok is UiCompileResult.Success)
-        assertTrue((ok as UiCompileResult.Success).js.contains("__ui(\"Card\""))
+        assertTrue((ok as UiCompileResult.Success).program.contains("__ui(\"card\""))
 
-        val broken = "<Card title=\"未闭合"
+        val broken = "<card title=\"未闭合"
         val failed = TsxUiCompiler.compile(broken)
         assertTrue(failed is UiCompileResult.Failure)
         assertTrue((failed as UiCompileResult.Failure).message.contains("字符串属性未闭合"))
@@ -103,11 +103,11 @@ class TsxUiCompilerTest {
 
     @Test
     fun rejectsImportExportAndMissingExpression() {
-        val importResult = TsxUiCompiler.compile("import { View } from \"nsh\";\n<View />")
+        val importResult = TsxUiCompiler.compile("import { CodeBlock } from \"dil\";\n<CodeBlock />")
         assertTrue(importResult is UiCompileResult.Failure)
         assertTrue((importResult as UiCompileResult.Failure).message.contains("不支持 import/export"))
 
-        val missing = TsxUiCompiler.compile("const x = signal(0);")
+        val missing = TsxUiCompiler.compile("const x = DIL.useState(0);")
         assertTrue(missing is UiCompileResult.Failure)
         assertTrue((missing as UiCompileResult.Failure).message.contains("JSX 表达式"))
     }
@@ -116,31 +116,31 @@ class TsxUiCompilerTest {
     fun processorKeepsPreviousCompiledJsDuringStreamingFailure() {
         val first = AssistantContentProcessor.process(
             messageId = 9L,
-            raw = "```nsh\n<Card title=\"流式\"><Progress value={40} />\n```",
+            raw = "```nsh\n<card><text>流式</text>\n```",
             previous = emptyList(),
             complete = false,
         )
         val firstNsh = first.single() as ChatSegment.Nsh
-        assertNotNull(firstNsh.js)
+        assertNotNull(firstNsh.program)
 
         val streamingBroken = AssistantContentProcessor.process(
             messageId = 9L,
-            raw = "```nsh\n<Card title=\"流式\"><Progress value={40} /><Text>{count</Card>",
+            raw = "```nsh\n<card><text>流式</text><text>{count</card>",
             previous = first,
             complete = false,
         )
         val brokenNsh = streamingBroken.single() as ChatSegment.Nsh
-        assertEquals(firstNsh.js, brokenNsh.js)
+        assertEquals(firstNsh.program, brokenNsh.program)
         assertNull(brokenNsh.error)
 
         val finalBroken = AssistantContentProcessor.process(
             messageId = 9L,
-            raw = "```nsh\n<Card>\n```",
+            raw = "```nsh\n<card>\n```",
             previous = streamingBroken,
             complete = true,
         )
         val finalNsh = finalBroken.single() as ChatSegment.Nsh
-        assertNull(finalNsh.js)
+        assertNull(finalNsh.program)
         assertNotNull(finalNsh.error)
         assertTrue(finalNsh.complete)
     }

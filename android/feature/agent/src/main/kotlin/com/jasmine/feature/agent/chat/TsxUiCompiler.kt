@@ -3,19 +3,22 @@ package com.jasmine.feature.agent.chat
 import kotlinx.coroutines.CancellationException
 
 internal sealed interface UiCompileResult {
-    data class Success(val js: String) : UiCompileResult
+    data class Success(val program: String) : UiCompileResult
     data class Failure(val message: String) : UiCompileResult
 }
 
 private class TsxCompileException(message: String) : Exception(message)
 
 /**
- * 本地流式 TSX → NSH bundle.js 编译器。
+ * 本地 TSX → DIL 程序编译器。
+ *
+ * 只输出模型 TSX 对应的函数体程序（`return (...)`），不内嵌 DIL 运行时；
+ * 程序由外层聊天 NSH VM 内的 Sval 解释器执行，渲染时直接复用外层 DIL 运行时，
+ * 不再为每个动态块创建独立 NSH/QuickJS，也不需要反复重载 bundle。
  *
  * 支持模型在同一条回复中混合输出的 ```nsh 代码块：
  * - 一个 JSX 片段，或若干 JS 声明/函数后跟最终 JSX 表达式；
- * - 内置组件（Card/Progress/Checkbox/Chart/Input/Button/Text/View/Row/Column/...）；
- * - `{...}` 表达式自动包成 NSH 响应式 accessor，事件属性（onXxx）保持函数原样；
+ * - DIL 底层标签与 51 个通用交互/展示组件；
  * - 流式中间态允许未闭合标签自动补全，表达式不完整时报错并由上层保留上一次成功结果。
  */
 internal object TsxUiCompiler {
@@ -50,16 +53,7 @@ internal object TsxUiCompiler {
                 body.append("return (").append(expression).append(");")
             }
             val js = buildString {
-                append(NshUiRuntime.PRELUDE_JS)
-                append('\n')
-                append(NshUiRuntime.LIBRARY_JS)
-                append('\n')
-                append("mount(function __JasmineRoot() {\n")
-                append("  const __root = (function () {\n")
                 append(body)
-                append("\n  })();\n")
-                append("  return __wrapRoot(__root);\n")
-                append("});\n")
             }
             UiCompileResult.Success(js)
         } catch (error: TsxCompileException) {
@@ -235,26 +229,42 @@ private object JsxSyntax {
         "return", "case", "throw", "yield", "await", "else", "do", "typeof", "void", "delete", "in", "of",
     )
     private val builtinTags = setOf(
-        "View", "Text", "Row", "Column", "Stack", "Fragment", "Card", "Badge", "Divider", "Spacer",
-        "Progress", "Checkbox", "Chart", "Input", "Button", "Image",
+        "ActionButton", "ArticlePreview", "AskUserDetails", "AskUserFiles", "AskUserLocation",
+        "AskUserLocationV2", "AskUserLocationV2Bidi", "Bento", "ChecklistWidget", "Citation", "Cite",
+        "CodeBlock", "CodeCite", "CopyWordsWidget", "CoTToolGroup", "CreateInteractivePoll",
+        "DisableReplyAutocorrect", "DotCarousel", "DotList", "ExampleServerActionButton", "FileCite",
+        "FileNavList", "FocusResponse", "InternalPartnerAppWidget", "Link", "LinkCard", "MemoryCite",
+        "MessageReaction", "MultipleChoiceBlockV2", "OpenaiWidget", "OpenDetailWidget",
+        "OpGenuiResolvedComponentBoundary", "PlacesMetadataBar", "Plot", "PromptChecklist",
+        "PulseExpansionCard", "PushDripSeriesIntro", "Rating", "SharedActivityPlanner", "SidebarFactTable",
+        "SidebarPeopleAlsoAsk", "StopPushDripSeries", "SupportCaseList", "SupportCaseReview", "TabGroup",
+        "TabbedSectionWidget", "TaskAutopauseCard", "TaskExpansionCard", "VisualCardCarouselWidget",
+        "WebLinksCarousel", "WritingBlock",
+        "animate", "animate-group", "animate-item", "badge", "blockquote", "bold", "box", "bubble",
+        "button", "caption", "card", "carousel", "carousel-item", "checkbox", "citation-pill", "code",
+        "col", "divider", "excerpt", "favicon", "grid", "grid-item", "icon", "image", "input", "italic",
+        "label", "link", "loading", "loading-block", "loading-indicator", "path", "plot-overlay",
+        "plot-surface", "plot-tooltip", "popover", "popover-content", "popover-trigger", "pressable",
+        "radio", "radio-group", "row", "spacer", "svg", "table", "table-cell", "table-row",
+        "table-section", "text", "text-only-markdown", "textarea", "title", "tooltip", "transition",
     )
     private val intrinsicAliases = mapOf(
-        "div" to "View",
-        "section" to "View",
-        "main" to "View",
-        "header" to "View",
-        "footer" to "View",
-        "span" to "Text",
-        "p" to "Text",
-        "label" to "Text",
-        "strong" to "Text",
-        "em" to "Text",
-        "h1" to "Text",
-        "h2" to "Text",
-        "h3" to "Text",
-        "h4" to "Text",
-        "h5" to "Text",
-        "h6" to "Text",
+        "div" to "box",
+        "section" to "box",
+        "main" to "box",
+        "header" to "box",
+        "footer" to "box",
+        "span" to "text",
+        "p" to "text",
+        "label" to "label",
+        "strong" to "bold",
+        "em" to "italic",
+        "h1" to "title",
+        "h2" to "title",
+        "h3" to "title",
+        "h4" to "title",
+        "h5" to "title",
+        "h6" to "title",
     )
 
     fun looksLikeTagStart(source: String, pos: Int): Boolean {
@@ -456,13 +466,7 @@ private class JsxParser(
                     val value = when (val value = attribute.value) {
                         AttributeValue.BooleanValue -> "true"
                         is AttributeValue.StringValue -> jsString(value.value)
-                        is AttributeValue.Expression -> {
-                            if (isEventProp(attribute.name)) {
-                                "(${value.expression})"
-                            } else {
-                                "() => (${value.expression})"
-                            }
-                        }
+                        is AttributeValue.Expression -> "(${value.expression})"
                     }
                     appendProp("$key: $value")
                 }
@@ -472,7 +476,7 @@ private class JsxParser(
         children.forEach { child ->
             val text = when (child) {
                 is Child.Text -> jsString(child.text)
-                is Child.Expression -> "() => (${child.expression})"
+                is Child.Expression -> "(${child.expression})"
                 is Child.Element -> child.code
             }
             call.append(", ").append(text)

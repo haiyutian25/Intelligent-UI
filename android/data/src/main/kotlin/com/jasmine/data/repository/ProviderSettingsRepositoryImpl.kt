@@ -49,7 +49,9 @@ class ProviderSettingsRepositoryImpl @Inject constructor(
                 model = preferences[MODEL]?.takeIf { it.isNotBlank() }
                     ?: ProviderConfig.DEFAULT_MODEL,
                 systemPrompt = when (val stored = preferences[SYSTEM_PROMPT]) {
-                    null, ProviderConfig.LEGACY_DEFAULT_SYSTEM_PROMPT -> ProviderConfig.DEFAULT_SYSTEM_PROMPT
+                    null,
+                    ProviderConfig.LEGACY_DEFAULT_SYSTEM_PROMPT,
+                    ProviderConfig.PREVIOUS_DEFAULT_SYSTEM_PROMPT -> ProviderConfig.DEFAULT_SYSTEM_PROMPT
                     else -> stored
                 },
             )

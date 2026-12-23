@@ -62,7 +62,7 @@ private fun ChatSegment.toNshSegment(): Map<String, Any?> = when (this) {
         put("type", "nsh")
         put("source", source)
         put("complete", complete)
-        js?.let { put("js", it) }
+        program?.let { put("program", it) }
         error?.let { put("error", it) }
     }
 }
