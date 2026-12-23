@@ -1403,9 +1403,11 @@ function __dilRenderInput(tag, props, vnode) {
         : entry.lastValue || "");
   const previousValue = entry.renderedValue;
   const valueChanged = previousValue !== null && previousValue !== value;
+  const isMultiline = tag === "textarea" || p.multiline === true || p.rows !== undefined;
   try {
     prop(node, "value", value);
     entry.lastValue = value;
+    prop(node, "multiline", isMultiline);
     prop(node, "placeholder", p.placeholder !== undefined ? String(p.placeholder) : "");
     prop(node, "disabled", p.disabled === true);
   } catch (_error) {}
@@ -1414,7 +1416,7 @@ function __dilRenderInput(tag, props, vnode) {
       prop(node, "editable", false);
     } catch (_error) {}
   }
-  if (entry.focused) {
+  if (entry.focused || p.autoFocus === true) {
     let selection = entry.selection;
     if (!selection) {
       selection = { start: value.length, end: value.length };

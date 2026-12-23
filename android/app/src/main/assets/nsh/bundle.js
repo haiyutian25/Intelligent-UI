@@ -8523,16 +8523,18 @@ function createDilRuntime(env, Sval) {
 		const value = p.value !== void 0 && p.value !== null ? String(p.value) : p.defaultValue !== void 0 && p.defaultValue !== null && entry.renderedValue === null ? String(p.defaultValue) : entry.lastValue || "";
 		const previousValue = entry.renderedValue;
 		const valueChanged = previousValue !== null && previousValue !== value;
+		const isMultiline = tag === "textarea" || p.multiline === true || p.rows !== void 0;
 		try {
 			prop(node, "value", value);
 			entry.lastValue = value;
+			prop(node, "multiline", isMultiline);
 			prop(node, "placeholder", p.placeholder !== void 0 ? String(p.placeholder) : "");
 			prop(node, "disabled", p.disabled === true);
 		} catch (_error) {}
 		if (p.disabled === true) try {
 			prop(node, "editable", false);
 		} catch (_error) {}
-		if (entry.focused) {
+		if (entry.focused || p.autoFocus === true) {
 			let selection = entry.selection;
 			if (!selection) selection = {
 				start: value.length,
@@ -40140,25 +40142,72 @@ Balance  ${h(C.end)}`,
 	__registerDilComponent("WritingBlock", function(DIL, GenUI, __dil) {
 		return (function() {
 			function WritingBlock({ children, content, recipient, cc, bcc, subject, variant }) {
-				const body = content ?? children;
+				const initialBody = content ?? children ?? "";
+				const [text, setText] = DIL.useState(initialBody);
+				const [editing, setEditing] = DIL.useState(false);
+				const [copied, setCopied] = DIL.useState(false);
+				const lastProp = DIL.useRef(initialBody);
+				DIL.useEffect(function() {
+					if (!editing && lastProp.current !== initialBody) {
+						lastProp.current = initialBody;
+						setText(initialBody);
+					}
+				}, [initialBody, editing]);
+				const body = text === void 0 || text === null ? "" : String(text);
 				const hasEmailFields = variant === "email" && (recipient || cc || bcc || subject);
-				return /* @__PURE__ */ __dil.jsx("card", { size: "full" }, /* @__PURE__ */ __dil.jsx("col", { gap: 2 }, hasEmailFields ? /* @__PURE__ */ __dil.jsx(__dil.Fragment, null, recipient ? /* @__PURE__ */ __dil.jsx("col", { gap: 1 }, /* @__PURE__ */ __dil.jsx("text", {
+				const copyText = () => {
+					GenUI.dispatchAction({
+						type: "copy_text",
+						payload: { text: body }
+					});
+					setCopied(true);
+				};
+				const toggleEdit = () => {
+					if (editing) setEditing(false);
+					else {
+						setCopied(false);
+						setEditing(true);
+					}
+				};
+				const emailField = (label, value) => value ? __dil.jsx("col", { gap: 1 }, __dil.jsx("text", {
 					color: "secondary",
 					size: "sm",
 					weight: "medium"
-				}, "To"), /* @__PURE__ */ __dil.jsx("text", { weight: "semibold" }, recipient)) : null, cc ? /* @__PURE__ */ __dil.jsx("col", { gap: 1 }, /* @__PURE__ */ __dil.jsx("text", {
-					color: "secondary",
-					size: "sm",
-					weight: "medium"
-				}, "Cc"), /* @__PURE__ */ __dil.jsx("text", { weight: "semibold" }, cc)) : null, bcc ? /* @__PURE__ */ __dil.jsx("col", { gap: 1 }, /* @__PURE__ */ __dil.jsx("text", {
-					color: "secondary",
-					size: "sm",
-					weight: "medium"
-				}, "Bcc"), /* @__PURE__ */ __dil.jsx("text", { weight: "semibold" }, bcc)) : null, subject ? /* @__PURE__ */ __dil.jsx("col", { gap: 1 }, /* @__PURE__ */ __dil.jsx("text", {
-					color: "secondary",
-					size: "sm",
-					weight: "medium"
-				}, "Subject"), /* @__PURE__ */ __dil.jsx("text", { weight: "semibold" }, subject)) : null, /* @__PURE__ */ __dil.jsx("divider", null)) : /* @__PURE__ */ __dil.jsx("title", null, "Writing Block"), /* @__PURE__ */ __dil.jsx("text", { preserveWhitespace: true }, body)));
+				}, label), __dil.jsx("text", { weight: "semibold" }, value)) : null;
+				const actionButton = (label, ariaLabel, onClick) => __dil.jsx("pressable", {
+					padding: {
+						x: 2,
+						y: 1
+					},
+					radius: "full",
+					background: "surface-tertiary",
+					border: 1,
+					borderColor: "default",
+					ariaLabel,
+					onClick
+				}, __dil.jsx("text", {
+					size: "xs",
+					weight: "medium",
+					color: "secondary"
+				}, label));
+				return __dil.jsx("card", { size: "full" }, __dil.jsx("col", { gap: 2 }, __dil.jsx("row", {
+					align: "center",
+					justify: "space-between",
+					gap: 2,
+					width: "100%"
+				}, __dil.jsx("title", null, hasEmailFields ? "Email" : "Writing Block"), __dil.jsx("row", {
+					align: "center",
+					gap: 1
+				}, actionButton(copied ? "已复制" : "复制", "复制", copyText), actionButton(editing ? "✓ 完成" : "✎ 编辑", editing ? "完成编辑" : "编辑", toggleEdit))), hasEmailFields ? __dil.jsx(__dil.Fragment, null, emailField("To", recipient), emailField("Cc", cc), emailField("Bcc", bcc), emailField("Subject", subject), __dil.jsx("divider", null)) : null, editing ? __dil.jsx("textarea", {
+					value: body,
+					rows: 6,
+					autoFocus: true,
+					placeholder: "输入写作内容…",
+					onChange: function(value) {
+						setText(value);
+						if (copied) setCopied(false);
+					}
+				}) : __dil.jsx("text", { preserveWhitespace: true }, body)));
 			}
 			return WritingBlock;
 		})();

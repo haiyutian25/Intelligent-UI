@@ -1,5 +1,8 @@
 package com.jasmine.feature.agent
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -143,6 +146,16 @@ internal fun AgentScreenContent(
                             val action = map?.get("action")?.toString().orEmpty()
                             val payloadJson = map?.get("payload")?.let { encodeUiActionJson(it) }
                             Log.d(TAG, "ui.action block=$blockId action=$action payload=$payloadJson")
+                            if (action == "copy_text") {
+                                val text = (map?.get("payload") as? Map<*, *>)?.get("text")?.toString().orEmpty()
+                                actionHandler.post {
+                                    val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("茉莉", text))
+                                    Toast.makeText(ctx, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                                }
+                                reply.resolve(mapOf("ok" to true, "message" to "文本已复制"))
+                                return@handle
+                            }
                             actionHandler.post {
                                 Toast.makeText(ctx, "动态界面动作：$action", Toast.LENGTH_SHORT).show()
                                 currentOnUiAction(blockId, action, payloadJson)
