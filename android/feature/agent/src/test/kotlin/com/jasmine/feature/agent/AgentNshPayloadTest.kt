@@ -3,27 +3,42 @@ package com.jasmine.feature.agent
 import androidx.compose.ui.graphics.Color
 import com.jasmine.core.common.AppError
 import com.jasmine.feature.agent.chat.ChatMessage
-import com.jasmine.feature.agent.chat.ChatMetric
 import com.jasmine.feature.agent.chat.ChatRole
-import com.jasmine.feature.agent.chat.ChatSpec
+import com.jasmine.feature.agent.chat.ChatSegment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentNshPayloadTest {
     @Test
-    fun mapsMessagesSpecsAndErrorsForNsh() {
-        val spec = ChatSpec(
-            title = "回复卡片",
-            subtitle = "副标题",
-            badge = "NSH",
-            metrics = listOf(ChatMetric("模型", "deepseek-flash", "DeepSeek")),
-            chips = listOf("Agent Loop"),
-            actionLabel = "查看详情",
-        )
+    fun mapsMixedSegmentsForNsh() {
         val state = AgentUiState(
             messages = listOf(
                 ChatMessage(id = 1L, role = ChatRole.USER, text = "hi"),
-                ChatMessage(id = 2L, role = ChatRole.ASSISTANT, text = "你好", spec = spec),
+                ChatMessage(
+                    id = 2L,
+                    role = ChatRole.ASSISTANT,
+                    text = "# 标题\n```json\n{\"a\":1}\n```\n```nsh\n<Card/>\n```",
+                    segments = listOf(
+                        ChatSegment.Markdown(id = "m2-b0", text = "# 标题"),
+                        ChatSegment.Json(
+                            id = "m2-b1",
+                            text = "{\"a\":1}",
+                            pretty = "{\n  \"a\": 1\n}",
+                            error = null,
+                            complete = true,
+                        ),
+                        ChatSegment.Nsh(
+                            id = "m2-b2",
+                            source = "<Card/>",
+                            js = "// compiled",
+                            error = null,
+                            complete = true,
+                        ),
+                    ),
+                ),
                 ChatMessage(
                     id = 3L,
                     role = ChatRole.ASSISTANT,
@@ -45,26 +60,29 @@ class AgentNshPayloadTest {
         assertEquals(mapOf("primary" to "#4F46E5FF"), payload["palette"])
 
         val messages = payload["messages"] as List<*>
-        assertEquals(3, messages.size)
-
         val user = messages[0] as Map<*, *>
-        assertEquals("1", user["id"])
         assertEquals("user", user["role"])
         assertEquals("hi", user["text"])
-        assertEquals(false, user["isSystemNote"])
 
         val assistant = messages[1] as Map<*, *>
-        assertEquals("assistant", assistant["role"])
-        assertEquals("你好", assistant["text"])
-        val specMap = assistant["spec"] as Map<*, *>
-        assertEquals("回复卡片", specMap["title"])
-        assertEquals("查看详情", specMap["actionLabel"])
-        val metric = (specMap["metrics"] as List<*>).single() as Map<*, *>
-        assertEquals("deepseek-flash", metric["value"])
+        val segments = assistant["segments"] as List<*>
+        assertEquals(3, segments.size)
+        val markdown = segments[0] as Map<*, *>
+        assertEquals("markdown", markdown["type"])
+        assertEquals("# 标题", markdown["text"])
+        val json = segments[1] as Map<*, *>
+        assertEquals("json", json["type"])
+        assertTrue((json["pretty"] as String).contains("\"a\": 1"))
+        val nsh = segments[2] as Map<*, *>
+        assertEquals("nsh", nsh["type"])
+        assertEquals("// compiled", nsh["js"])
+        assertEquals("<Card/>", nsh["source"])
+        assertEquals(true, nsh["complete"])
 
         val failed = messages[2] as Map<*, *>
         assertEquals("接口返回 HTTP 401", failed["errorText"])
-        assertEquals(false, failed.containsKey("spec"))
+        assertFalse(failed.containsKey("spec"))
+        assertNotNull(failed["segments"])
     }
 
     @Test

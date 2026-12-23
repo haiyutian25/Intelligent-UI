@@ -1,26 +1,15 @@
 import {
   type JSX,
-  Image,
   List,
   mount,
+  nativeComponent,
   signal,
   Text,
   View,
-  type Signal,
   type TextStyle,
   type ViewStyle,
 } from "nsh";
 import { host } from "nsh";
-
-type Metric = { label: string; value: string; hint: string };
-type Spec = {
-  title: string;
-  subtitle: string;
-  badge: string;
-  metrics: Metric[];
-  chips: string[];
-  actionLabel: string;
-};
 
 type Palette = {
   background: string;
@@ -35,23 +24,41 @@ type Palette = {
   error: string;
 };
 
+type MarkdownSegment = { id: string; type: "markdown"; text: string; complete: boolean };
+type JsonSegment = {
+  id: string;
+  type: "json";
+  text: string;
+  pretty: string | null;
+  error: string | null;
+  complete: boolean;
+};
+type CodeSegment = {
+  id: string;
+  type: "code";
+  language: string;
+  text: string;
+  complete: boolean;
+};
+type NshSegment = {
+  id: string;
+  type: "nsh";
+  source: string;
+  js: string | null;
+  error: string | null;
+  complete: boolean;
+};
+type Segment = MarkdownSegment | JsonSegment | CodeSegment | NshSegment;
 type MessageRole = "user" | "assistant" | "typing";
-
 type Message = {
   id: string;
   role: MessageRole;
   text: string;
   errorText: string | null;
   isSystemNote: boolean;
-  spec: Spec | null;
+  segments: Segment[];
 };
-
-type ChatState = {
-  messages: Message[];
-  busy: boolean;
-  dark: boolean;
-  palette: Palette;
-};
+type ChatState = { messages: Message[]; busy: boolean; dark: boolean; palette: Palette };
 
 const LIGHT: Palette = {
   background: "#F7F9FE",
@@ -79,13 +86,18 @@ const DARK: Palette = {
   error: "#F2B8B5",
 };
 
-const SPARKLES =
-  '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>';
-
-function icon(color: string, size: number): JSX.Element {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SPARKLES}</svg>`;
-  return <Image src={`data:image/svg+xml,${encodeURIComponent(svg)}`} style={{ width: size, height: size }} />;
-}
+const DynamicUIHost = nativeComponent<
+  {
+    blockId: string;
+    js: string;
+    complete: boolean;
+    paletteJson: string;
+    dark: boolean;
+  },
+  {}
+>("intelligent-ui", {
+  props: ["blockId", "js", "complete", "paletteJson", "dark"],
+});
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -95,27 +107,47 @@ function stringOr(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
 }
 
-function normalizeSpec(raw: unknown): Spec | null {
+function normalizeSegment(raw: unknown, index: number): Segment | null {
   if (!isRecord(raw)) {
     return null;
   }
-  const metrics: Metric[] = (Array.isArray(raw.metrics) ? raw.metrics : [])
-    .filter(isRecord)
-    .map((metric) => ({
-      label: stringOr(metric.label, ""),
-      value: stringOr(metric.value, ""),
-      hint: stringOr(metric.hint, ""),
-    }));
-  const chips = (Array.isArray(raw.chips) ? raw.chips : []).filter(
-    (chip): chip is string => typeof chip === "string",
-  );
+  const id = stringOr(raw.id, `seg-${index}`);
+  const type = stringOr(raw.type, "markdown");
+  const complete = raw.complete !== false;
+  if (type === "json") {
+    return {
+      id,
+      type: "json",
+      text: stringOr(raw.text, ""),
+      pretty: typeof raw.pretty === "string" ? raw.pretty : null,
+      error: typeof raw.error === "string" ? raw.error : null,
+      complete,
+    };
+  }
+  if (type === "code") {
+    return {
+      id,
+      type: "code",
+      language: stringOr(raw.language, "text"),
+      text: stringOr(raw.text, ""),
+      complete,
+    };
+  }
+  if (type === "nsh") {
+    return {
+      id,
+      type: "nsh",
+      source: stringOr(raw.source, ""),
+      js: typeof raw.js === "string" && raw.js.length > 0 ? raw.js : null,
+      error: typeof raw.error === "string" ? raw.error : null,
+      complete,
+    };
+  }
   return {
-    title: stringOr(raw.title, "动态界面"),
-    subtitle: stringOr(raw.subtitle, ""),
-    badge: stringOr(raw.badge, "NSH"),
-    metrics,
-    chips,
-    actionLabel: stringOr(raw.actionLabel, "查看详情"),
+    id,
+    type: "markdown",
+    text: stringOr(raw.text, ""),
+    complete,
   };
 }
 
@@ -124,15 +156,17 @@ function normalizeMessage(raw: unknown, index: number): Message | null {
     return null;
   }
   const rawId = raw.id;
-  const id =
-    typeof rawId === "string" || typeof rawId === "number" ? String(rawId) : `message-${index}`;
+  const id = typeof rawId === "string" || typeof rawId === "number" ? String(rawId) : `message-${index}`;
+  const segments = (Array.isArray(raw.segments) ? raw.segments : [])
+    .map((entry, segIndex) => normalizeSegment(entry, segIndex))
+    .filter((segment): segment is Segment => segment !== null);
   return {
     id,
     role: raw.role === "user" ? "user" : "assistant",
     text: stringOr(raw.text, ""),
     errorText: typeof raw.errorText === "string" ? raw.errorText : null,
     isSystemNote: raw.isSystemNote === true,
-    spec: normalizeSpec(raw.spec),
+    segments,
   };
 }
 
@@ -170,153 +204,577 @@ function normalizeChat(payload: unknown): ChatState {
   };
 }
 
-type SpecCardProps = {
-  spec: () => Spec;
-  messageId: () => string;
-  palette: () => Palette;
-  actionBusy: Signal<Record<string, boolean>>;
-  actionNote: Signal<Record<string, string>>;
+type InlineToken = {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+  strike?: boolean;
+  link?: boolean;
 };
 
-function SpecCard(props: SpecCardProps): JSX.Element {
-  const s = props.spec;
-  const p = props.palette;
-  const id = (): string => props.messageId();
-  const busy = (): boolean => Boolean(props.actionBusy()[id()]);
-  const note = (): string =>
-    props.actionNote()[id()] ?? "聊天区域由 NSH 渲染，操作经 host 通道回传宿主";
-
-  const onAction = () => {
-    const messageId = id();
-    if (props.actionBusy()[messageId]) {
-      return;
+function tokenizeInline(raw: string): InlineToken[] {
+  const tokens: InlineToken[] = [];
+  let buffer = "";
+  let index = 0;
+  const flush = () => {
+    if (buffer.length > 0) {
+      tokens.push({ text: buffer });
+      buffer = "";
     }
-    const spec = s();
-    props.actionBusy.update((previous) => ({ ...previous, [messageId]: true }));
-    host
-      .call("chat.action", { title: spec.title, action: spec.actionLabel })
-      .then((result) => {
-        const message = (result as { message?: string } | null)?.message;
-        props.actionNote.update((previous) => ({
-          ...previous,
-          [messageId]: message ? String(message) : "宿主已收到操作",
-        }));
-      })
-      .catch((error: unknown) => {
-        props.actionNote.update((previous) => ({
-          ...previous,
-          [messageId]: `宿主调用失败：${error instanceof Error ? error.message : String(error)}`,
-        }));
-      })
-      .finally(() => {
-        props.actionBusy.update((previous) => ({ ...previous, [messageId]: false }));
-      });
   };
+  while (index < raw.length) {
+    const ch = raw[index];
+    if (ch === "`") {
+      const end = raw.indexOf("`", index + 1);
+      if (end > index + 1) {
+        flush();
+        tokens.push({ text: raw.slice(index + 1, end), code: true });
+        index = end + 1;
+        continue;
+      }
+    }
+    if (raw.startsWith("**", index) || raw.startsWith("__", index)) {
+      const marker = raw.slice(index, index + 2);
+      const end = raw.indexOf(marker, index + 2);
+      if (end > index + 2) {
+        flush();
+        tokens.push({ text: raw.slice(index + 2, end), bold: true });
+        index = end + 2;
+        continue;
+      }
+    }
+    if (raw.startsWith("~~", index)) {
+      const end = raw.indexOf("~~", index + 2);
+      if (end > index + 2) {
+        flush();
+        tokens.push({ text: raw.slice(index + 2, end), strike: true });
+        index = end + 2;
+        continue;
+      }
+    }
+    if (ch === "*" || ch === "_") {
+      const end = raw.indexOf(ch, index + 1);
+      if (end > index + 1) {
+        flush();
+        tokens.push({ text: raw.slice(index + 1, end), italic: true });
+        index = end + 1;
+        continue;
+      }
+    }
+    if (ch === "[") {
+      const close = raw.indexOf("](", index + 1);
+      if (close > index + 1) {
+        const end = raw.indexOf(")", close + 2);
+        if (end > close + 2) {
+          flush();
+          tokens.push({ text: raw.slice(index + 1, close), link: true });
+          index = end + 1;
+          continue;
+        }
+      }
+    }
+    buffer += ch;
+    index++;
+  }
+  flush();
+  return tokens;
+}
 
-  // 样式必须在 JSX 中调用求值，确保读取 p() 时被响应式系统追踪
-  const card = (): ViewStyle => ({
+function InlineText(props: { text: string; p: Palette; base?: TextStyle }): JSX.Element {
+  const tokens = tokenizeInline(props.text);
+  const base: TextStyle = {
+    fontSize: 15,
+    lineHeight: 23,
+    color: props.p.text,
+    ...(props.base ?? {}),
+  };
+  if (
+    tokens.length === 1 &&
+    !tokens[0].bold &&
+    !tokens[0].italic &&
+    !tokens[0].code &&
+    !tokens[0].strike &&
+    !tokens[0].link
+  ) {
+    return <Text style={base}>{tokens[0].text}</Text>;
+  }
+  return (
+    <Text style={base}>
+      {tokens.map((token) => {
+        if (token.code) {
+          return (
+            <Text
+              style={{
+                fontFamily: "monospace",
+                fontSize: 13,
+                color: props.p.primary,
+                backgroundColor: props.p.surfaceVariant,
+              }}
+            >
+              {token.text}
+            </Text>
+          );
+        }
+        if (token.bold) {
+          return <Text style={{ fontWeight: "700" }}>{token.text}</Text>;
+        }
+        if (token.italic) {
+          return <Text style={{ fontStyle: "italic" }}>{token.text}</Text>;
+        }
+        if (token.strike) {
+          return <Text style={{ textDecorationLine: "line-through" }}>{token.text}</Text>;
+        }
+        if (token.link) {
+          return (
+            <Text style={{ color: props.p.primary, textDecorationLine: "underline" }}>
+              {token.text}
+            </Text>
+          );
+        }
+        return <Text>{token.text}</Text>;
+      })}
+    </Text>
+  );
+}
+
+type CodeBlockProps = {
+  language: () => string;
+  text: () => string;
+  p: () => Palette;
+  header?: string;
+  status?: () => string | null;
+  error?: () => boolean;
+};
+
+function CodeBlock(props: CodeBlockProps): JSX.Element {
+  const p = props.p;
+  const isError = (): boolean => (props.error ? props.error() : false);
+  const headerText = (): string => props.header ?? props.language();
+  const statusText = (): string | null => (props.status ? props.status() : null);
+  const boxStyle = (): ViewStyle => ({
     width: "100%",
-    height: 232,
     borderRadius: 12,
-    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: isError() ? p().error : p().border,
+    backgroundColor: p().surface,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  });
+  const headerStyle = (): TextStyle => ({
+    flex: 1,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+    color: p().muted,
+  });
+  const statusStyle = (): TextStyle => ({
+    fontSize: 10,
+    color: isError() ? p().error : p().muted,
+  });
+  const bodyStyle = (): TextStyle => ({
+    fontFamily: "monospace",
+    fontSize: 12,
+    lineHeight: 18,
+    color: isError() ? p().error : p().text,
+    userSelect: "text",
+  });
+  return (
+    <View style={boxStyle()}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text style={headerStyle()}>{headerText()}</Text>
+        <If when={statusText()}>
+          {(value) => <Text style={statusStyle()}>{value() ?? ""}</Text>}
+        </If>
+      </View>
+      <Text style={bodyStyle()}>{props.text()}</Text>
+    </View>
+  );
+}
+
+function isTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|") || !trimmed.includes("-")) {
+    return false;
+  }
+  return /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(trimmed);
+}
+
+function splitTableRow(line: string): string[] {
+  let trimmed = line.trim();
+  if (trimmed.startsWith("|")) {
+    trimmed = trimmed.slice(1);
+  }
+  if (trimmed.endsWith("|")) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+
+function isBlockStarter(lines: string[], index: number): boolean {
+  const line = lines[index] ?? "";
+  const trimmed = line.trim();
+  if (trimmed.length === 0) {
+    return true;
+  }
+  if (/^#{1,6}\s+/.test(trimmed) || /^\s*>\s?/.test(line)) {
+    return true;
+  }
+  if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+    return true;
+  }
+  if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+    return true;
+  }
+  if (/^\s{0,3}(```+|~~~+)/.test(line)) {
+    return true;
+  }
+  if (line.includes("|") && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
+    return true;
+  }
+  return false;
+}
+
+function renderMarkdown(md: string, p: Palette): JSX.Element {
+  const lines = md.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const blocks: JSX.Element[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index];
+    const trimmed = line.trim();
+    if (trimmed.length === 0) {
+      index++;
+      continue;
+    }
+
+    const fence = /^\s{0,3}(```+|~~~+)\s*([^\s`]*)\s*$/.exec(line);
+    if (fence) {
+      const marker = fence[1];
+      const language = fence[2] || "text";
+      const codeLines: string[] = [];
+      index++;
+      while (index < lines.length && !lines[index].trim().startsWith(marker)) {
+        codeLines.push(lines[index]);
+        index++;
+      }
+      if (index < lines.length) {
+        index++;
+      }
+      const code = codeLines.join("\n");
+      blocks.push(
+        <View style={{ width: "100%" }}>
+          <CodeBlock
+            language={() => language}
+            header={language.toUpperCase()}
+            text={() => code}
+            p={() => p}
+          />
+        </View>,
+      );
+      continue;
+    }
+
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+    if (heading) {
+      const level = heading[1].length;
+      const size = level === 1 ? 24 : level === 2 ? 21 : level === 3 ? 18 : level === 4 ? 16 : 15;
+      blocks.push(
+        <InlineText
+          text={heading[2]}
+          p={p}
+          base={{ fontSize: size, lineHeight: Math.round(size * 1.35), fontWeight: "700", color: p.text }}
+        />,
+      );
+      index++;
+      continue;
+    }
+
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      blocks.push(<View style={{ width: "100%", height: 1, backgroundColor: p.border, marginVertical: 4 }} />);
+      index++;
+      continue;
+    }
+
+    if (line.includes("|") && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
+      const headerCells = splitTableRow(line);
+      const rows: string[][] = [];
+      index += 2;
+      while (index < lines.length && lines[index].trim().length > 0 && lines[index].includes("|")) {
+        rows.push(splitTableRow(lines[index]));
+        index++;
+      }
+      const columnCount = Math.max(1, headerCells.length);
+      blocks.push(
+        <View
+          style={{
+            width: "100%",
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: p.border,
+            backgroundColor: p.surface,
+            overflow: "hidden",
+          }}
+        >
+          <View style={{ flexDirection: "row", backgroundColor: p.surfaceVariant }}>
+            {headerCells.map((cell) => (
+              <View style={{ flex: 1, paddingHorizontal: 8, paddingVertical: 8 }}>
+                <InlineText text={cell} p={p} base={{ fontSize: 12, lineHeight: 18, fontWeight: "700", color: p.text }} />
+              </View>
+            ))}
+          </View>
+          {rows.map((row) => (
+            <View
+              style={{
+                flexDirection: "row",
+                borderTopWidth: 1,
+                borderTopColor: p.border,
+                backgroundColor: p.surface,
+              }}
+            >
+              {Array.from({ length: columnCount }).map((_, cellIndex) => (
+                <View style={{ flex: 1, paddingHorizontal: 8, paddingVertical: 7 }}>
+                  <InlineText
+                    text={row[cellIndex] ?? ""}
+                    p={p}
+                    base={{ fontSize: 12, lineHeight: 18, color: p.text }}
+                  />
+                </View>
+              ))}
+            </View>
+          ))}
+        </View>,
+      );
+      continue;
+    }
+
+    if (/^\s*>\s?/.test(line)) {
+      const quoteLines: string[] = [];
+      while (index < lines.length && /^\s*>\s?/.test(lines[index])) {
+        quoteLines.push(lines[index].replace(/^\s*>\s?/, ""));
+        index++;
+      }
+      blocks.push(
+        <View
+          style={{ width: "100%", flexDirection: "row", gap: 10, alignItems: "stretch" }}
+        >
+          <View style={{ width: 3, borderRadius: 2, backgroundColor: p.primary }} />
+          <View style={{ flex: 1 }}>
+            <InlineText text={quoteLines.join("\n")} p={p} base={{ color: p.muted, fontSize: 14, lineHeight: 22 }} />
+          </View>
+        </View>,
+      );
+      continue;
+    }
+
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+      const items: { indent: number; marker: string; text: string }[] = [];
+      const itemPattern = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+      while (index < lines.length) {
+        const match = itemPattern.exec(lines[index]);
+        if (!match) {
+          break;
+        }
+        const indentText = match[1].replace(/\t/g, "  ");
+        items.push({
+          indent: Math.floor(indentText.length / 2),
+          marker: /^\d/.test(match[2]) ? match[2].replace(/[.)]$/, ".") : "•",
+          text: match[3],
+        });
+        index++;
+      }
+      blocks.push(
+        <View style={{ width: "100%", gap: 4 }}>
+          {items.map((item) => (
+            <View
+              style={{
+                flexDirection: "row",
+                gap: 8,
+                alignItems: "flex-start",
+                paddingLeft: Math.min(item.indent, 4) * 16,
+              }}
+            >
+              <Text
+                style={{
+                  minWidth: 16,
+                  fontSize: 14,
+                  lineHeight: 23,
+                  color: p.muted,
+                  fontWeight: /^\d/.test(item.marker) ? "600" : "400",
+                }}
+              >
+                {item.marker}
+              </Text>
+              <View style={{ flex: 1 }}>
+                <InlineText text={item.text} p={p} />
+              </View>
+            </View>
+          ))}
+        </View>,
+      );
+      continue;
+    }
+
+    const paragraph: string[] = [line.trim()];
+    index++;
+    while (index < lines.length && lines[index].trim().length > 0 && !isBlockStarter(lines, index)) {
+      paragraph.push(lines[index].trim());
+      index++;
+    }
+    blocks.push(
+      <View style={{ width: "100%" }}>
+        <InlineText text={paragraph.join("\n")} p={p} />
+      </View>,
+    );
+  }
+
+  return <View style={{ width: "100%", gap: 8 }}>{blocks}</View>;
+}
+
+function MarkdownBlock(props: { md: () => string; p: () => Palette }): JSX.Element {
+  return (
+    <View style={{ width: "100%" }}>
+      {renderMarkdown(props.md(), props.p())}
+    </View>
+  );
+}
+
+function JsonBlock(props: { segment: () => JsonSegment; p: () => Palette }): JSX.Element {
+  const segment = props.segment;
+  const p = props.p;
+  const text = (): string => {
+    const seg = segment();
+    return seg.error ? seg.text : seg.pretty ?? seg.text;
+  };
+  const status = (): string => {
+    const seg = segment();
+    return seg.error ? "格式错误" : seg.complete ? "有效 JSON" : "解析中…";
+  };
+  const errorStyle = (): TextStyle => ({ fontSize: 11, color: p().error });
+  return (
+    <View style={{ width: "100%", gap: 6 }}>
+      <CodeBlock
+        language={() => "json"}
+        header="JSON"
+        status={status}
+        error={() => segment().error !== null}
+        text={text}
+        p={p}
+      />
+      <If when={segment().error !== null}>
+        {(value) => <Text style={errorStyle()}>{value() ?? ""}</Text>}
+      </If>
+    </View>
+  );
+}
+
+function NshBlock(props: {
+  segment: () => NshSegment;
+  paletteJson: () => string;
+  dark: () => boolean;
+  p: () => Palette;
+}): JSX.Element {
+  const segment = props.segment;
+  const p = props.p;
+  const paletteJson = props.paletteJson;
+  const dark = props.dark;
+  const hasJs = (): boolean => segment().js !== null;
+  const hasError = (): boolean => segment().js === null && segment().error !== null;
+  const isPlaceholder = (): boolean => segment().js === null && segment().error === null;
+  const errorText = (): string => segment().error ?? "";
+  const placeholderText = (): string => (segment().complete ? "动态界面为空" : "正在编译动态界面…");
+  const errorBoxStyle = (): ViewStyle => ({
+    width: "100%",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: p().error,
     backgroundColor: p().surface,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    gap: 10,
+    gap: 6,
   });
-  const iconWrap = (): ViewStyle => ({
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    backgroundColor: p().primaryContainer,
-    alignItems: "center",
-    justifyContent: "center",
+  const errorTitleStyle = (): TextStyle => ({ fontSize: 13, fontWeight: "700", color: p().error });
+  const errorBodyStyle = (): TextStyle => ({
+    fontSize: 12,
+    lineHeight: 18,
+    color: p().error,
+    userSelect: "text",
   });
-  const titleStyle = (): TextStyle => ({ fontSize: 15, fontWeight: "600", color: p().text });
-  const subtitleStyle = (): TextStyle => ({ fontSize: 11, color: p().muted });
-  const badgeWrap = (): ViewStyle => ({
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: p().primaryContainer,
-  });
-  const badgeStyle = (): TextStyle => ({ fontSize: 10, fontWeight: "600", color: p().primary });
-  const metricBox = (): ViewStyle => ({
-    flex: 1,
+  const placeholderBoxStyle = (): ViewStyle => ({
+    width: "100%",
     borderRadius: 12,
-    backgroundColor: p().surfaceVariant,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 2,
-  });
-  const metricLabel = (): TextStyle => ({ fontSize: 10, color: p().muted });
-  const metricValue = (): TextStyle => ({ fontSize: 16, fontWeight: "700", color: p().text });
-  const metricHint = (): TextStyle => ({ fontSize: 10, color: p().muted });
-  const chipWrap = (): ViewStyle => ({
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
     borderWidth: 1,
     borderColor: p().border,
     backgroundColor: p().surface,
-  });
-  const chipText = (): TextStyle => ({ fontSize: 10, color: p().muted });
-  const actionButton = (): ViewStyle => ({
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: p().primary,
+    paddingVertical: 14,
   });
-  const actionText = (): TextStyle => ({
-    fontSize: 12,
-    fontWeight: "600",
-    color: p().onPrimary,
-  });
-  const noteStyle = (): TextStyle => ({ flex: 1, fontSize: 10, color: p().muted });
-
+  const placeholderStyle = (): TextStyle => ({ fontSize: 12, color: p().muted });
   return (
-    <View style={card()}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <View style={iconWrap()}>{icon(p().primary, 18)}</View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={titleStyle()}>{s().title}</Text>
-          <Text style={subtitleStyle()}>{s().subtitle}</Text>
+    <View style={{ width: "100%" }}>
+      <If when={hasJs()}>
+        <DynamicUIHost
+          blockId={segment().id}
+          js={segment().js ?? ""}
+          complete={segment().complete}
+          paletteJson={paletteJson()}
+          dark={dark()}
+          style={{ width: "100%" }}
+        />
+      </If>
+      <If when={hasError()}>
+        <View style={errorBoxStyle()}>
+          <Text style={errorTitleStyle()}>动态界面编译失败</Text>
+          <Text style={errorBodyStyle()}>{errorText()}</Text>
         </View>
-        <View style={badgeWrap()}>
-          <Text style={badgeStyle()}>{s().badge}</Text>
+      </If>
+      <If when={isPlaceholder()}>
+        <View style={placeholderBoxStyle()}>
+          <Text style={placeholderStyle()}>{placeholderText()}</Text>
         </View>
-      </View>
+      </If>
+    </View>
+  );
+}
 
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        {s().metrics.map((metric) => (
-          <View style={metricBox()}>
-            <Text style={metricLabel()}>{metric.label}</Text>
-            <Text style={metricValue()}>{metric.value}</Text>
-            <Text style={metricHint()}>{metric.hint}</Text>
-          </View>
-        ))}
-      </View>
+type SegmentRowProps = {
+  segment: () => Segment;
+  palette: () => Palette;
+  dark: () => boolean;
+};
 
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {s().chips.map((chip) => (
-          <View style={chipWrap()}>
-            <Text style={chipText()}>{chip}</Text>
-          </View>
-        ))}
-      </View>
-
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <View
-          role="button"
-          accessibilityLabel={s().actionLabel}
-          onPress={onAction}
-          activeStyle={{ opacity: 0.7 }}
-          style={actionButton()}
-        >
-          <Text style={actionText()}>{busy() ? "处理中…" : s().actionLabel}</Text>
-        </View>
-        <Text style={noteStyle()}>{note()}</Text>
-      </View>
+function SegmentRow(props: SegmentRowProps): JSX.Element {
+  const segment = props.segment;
+  const palette = props.palette;
+  const dark = props.dark;
+  const markdownText = (): string => {
+    const seg = segment();
+    return seg.type === "markdown" ? seg.text : "";
+  };
+  const codeLanguage = (): string => {
+    const seg = segment();
+    return seg.type === "code" ? seg.language : "text";
+  };
+  const codeText = (): string => {
+    const seg = segment();
+    return seg.type === "code" ? seg.text : "";
+  };
+  const paletteJson = (): string => JSON.stringify(palette());
+  return (
+    <View style={{ width: "100%" }}>
+      <If when={segment().type === "markdown"}>
+        <MarkdownBlock md={markdownText} p={palette} />
+      </If>
+      <If when={segment().type === "json"}>
+        <JsonBlock segment={() => segment() as JsonSegment} p={palette} />
+      </If>
+      <If when={segment().type === "code"}>
+        <CodeBlock language={codeLanguage} text={codeText} p={palette} />
+      </If>
+      <If when={segment().type === "nsh"}>
+        <NshBlock segment={() => segment() as NshSegment} paletteJson={paletteJson} dark={dark} p={palette} />
+      </If>
     </View>
   );
 }
@@ -324,28 +782,18 @@ function SpecCard(props: SpecCardProps): JSX.Element {
 type ChatRowProps = {
   message: () => Message;
   palette: () => Palette;
-  actionBusy: Signal<Record<string, boolean>>;
-  actionNote: Signal<Record<string, string>>;
+  dark: () => boolean;
 };
 
 function ChatRow(props: ChatRowProps): JSX.Element {
   const m = props.message;
   const p = props.palette;
-
-  const body = (): string => {
-    const message = m();
-    return message.errorText ?? message.text;
-  };
-  const userText = (): string => m().text;
-  const bodyStyle = (): TextStyle => {
-    const message = m();
-    const palette = p();
-    return {
-      fontSize: 14,
-      lineHeight: 20,
-      color: message.errorText ? palette.error : palette.text,
-    };
-  };
+  const d = props.dark;
+  const errorText = (): string => m().errorText ?? "";
+  const fallbackText = (): string => m().text;
+  const hasErrorText = (): boolean => m().errorText !== null;
+  const hasSegments = (): boolean => m().segments.length > 0;
+  const hasFallback = (): boolean => m().segments.length === 0 && m().text.length > 0;
   const userWrap = (): ViewStyle => ({ width: "100%", alignItems: "flex-end" });
   const userBubble = (): ViewStyle => ({
     maxWidth: 300,
@@ -354,14 +802,15 @@ function ChatRow(props: ChatRowProps): JSX.Element {
     paddingHorizontal: 14,
     paddingVertical: 10,
   });
-  const userTextStyle = (): TextStyle => ({ fontSize: 15, color: p().onPrimary });
-  const assistantWrap = (): ViewStyle => ({ width: "100%", paddingHorizontal: 2, gap: 8 });
+  const userTextStyle = (): TextStyle => ({ fontSize: 15, lineHeight: 22, color: p().onPrimary });
+  const assistantWrap = (): ViewStyle => ({ width: "100%", paddingHorizontal: 2, gap: 10 });
   const typingWrap = (): ViewStyle => ({
     width: "100%",
     paddingHorizontal: 2,
     paddingVertical: 4,
   });
   const typingText = (): TextStyle => ({ fontSize: 14, lineHeight: 20, color: p().muted });
+  const errorStyle = (): TextStyle => ({ fontSize: 14, lineHeight: 20, color: p().error });
 
   return (
     <View style={{ width: "100%" }}>
@@ -374,26 +823,23 @@ function ChatRow(props: ChatRowProps): JSX.Element {
       <If when={m().role === "user"}>
         <View style={userWrap()}>
           <View style={userBubble()}>
-            <Text style={userTextStyle()}>{userText()}</Text>
+            <Text style={userTextStyle()}>{m().text}</Text>
           </View>
         </View>
       </If>
 
       <If when={m().role === "assistant"}>
         <View style={assistantWrap()}>
-          <If when={body().length > 0}>
-            <Text style={bodyStyle()}>{body()}</Text>
+          <If when={hasErrorText()}>
+            <Text style={errorStyle()}>{errorText()}</Text>
           </If>
-          <If when={m().spec}>
-            {(spec) => (
-              <SpecCard
-                spec={spec}
-                messageId={() => m().id}
-                palette={p}
-                actionBusy={props.actionBusy}
-                actionNote={props.actionNote}
-              />
-            )}
+          <If when={hasSegments()}>
+            <Each of={m().segments} key={(segment) => segment.id}>
+              {(segment) => <SegmentRow segment={segment} palette={p} dark={d} />}
+            </Each>
+          </If>
+          <If when={hasFallback()}>
+            <MarkdownBlock md={fallbackText} p={p} />
           </If>
         </View>
       </If>
@@ -402,17 +848,28 @@ function ChatRow(props: ChatRowProps): JSX.Element {
 }
 
 function ChatApp(): JSX.Element {
-  const chat = signal<ChatState>(normalizeChat(host.params));
-  const actionBusy = signal<Record<string, boolean>>({});
-  const actionNote = signal<Record<string, string>>({});
+  const initial = normalizeChat(host.params);
+  const chat = signal<ChatState>(initial);
+  const paletteSignal = signal<Palette>(initial.palette);
+  const darkSignal = signal<boolean>(initial.dark);
 
   host.on("chat", (payload) => {
-    if (isRecord(payload)) {
-      chat.set(normalizeChat(payload));
+    if (!isRecord(payload)) {
+      return;
     }
+    const next = normalizeChat(payload);
+    const previous = chat();
+    const nextPaletteJson = JSON.stringify(next.palette);
+    const previousPaletteJson = JSON.stringify(previous.palette);
+    if (nextPaletteJson !== previousPaletteJson || next.dark !== previous.dark) {
+      paletteSignal.set(next.palette);
+      darkSignal.set(next.dark);
+    }
+    chat.set(next);
   });
 
-  const palette = (): Palette => chat().palette;
+  const palette = (): Palette => paletteSignal();
+  const dark = (): boolean => darkSignal();
   const root = (): ViewStyle => ({
     flex: 1,
     width: "100%",
@@ -435,7 +892,7 @@ function ChatApp(): JSX.Element {
         text: "",
         errorText: null,
         isSystemNote: false,
-        spec: null,
+        segments: [],
       },
     ];
   };
@@ -450,14 +907,7 @@ function ChatApp(): JSX.Element {
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 80, animated: true }}
         scrollbar={false}
       >
-        {(item) => (
-          <ChatRow
-            message={item}
-            palette={palette}
-            actionBusy={actionBusy}
-            actionNote={actionNote}
-          />
-        )}
+        {(item) => <ChatRow message={item} palette={palette} dark={dark} />}
       </List>
     </View>
   );

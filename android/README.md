@@ -59,11 +59,18 @@
 - **Agent Loop（独立 Feature）**：`feature/agent/.../AgentLoop.kt` 以 SSE（`stream=true`）调 `<baseUrl>/chat/completions`，把 system prompt + 多轮历史发给模型；
   空回复追加「请给出回答。」重试最多 3 轮；通过 `@IoDispatcher` 切 IO 线程。`AgentViewModel`、`AgentScreenContent`、
   `AgentUiState` 与聊天模型都在 `:feature:agent`，对外只公开 `AgentSlot(modifier)`。
-- **NSH 聊天区域**：中间整个聊天区域（消息列表、用户气泡、流式纯文本回复、错误提示与动态回复卡片）由
+- **混合流式协议（本地）**：模型同一条回复可自由混合 Markdown、` ```json ` 与 ` ```nsh `（TSX/JSX）动态界面，
+  无远程渲染服务。`MixedContentParser` 把流式文本切为分段；`AssistantContentProcessor` 生成稳定 block id 并调用
+  本地 `TsxUiCompiler` 把 TSX/JS 编译成完整 NSH `bundle.js`（根节点经 `__wrapRoot` 上报尺寸）；`NshUiRuntime`
+  用 `nsh:rt` 低层原语提供 Card/Text/View/Row/Column/Stack/Badge/Divider/Spacer/Progress/Checkbox/Chart/Input/Button/Image
+  及语义色主题。流式期间允许未闭合标签自动补全并保留上一次成功编译结果，完成后严格校验；JSON 块流式占位、
+  完成后格式化并校验。
+- **NSH 聊天区域与嵌套沙箱**：整个聊天区域（消息列表、用户气泡、纯文本 Markdown、JSON/代码块与动态界面占位）由
   `nsh-dynamic/App.tsx` 构建进 `app/src/main/assets/nsh/`，经单个 `NshView` 渲染；底部输入框、发送按钮与主题仍由
   Jetpack Compose 负责。Compose 通过 `NshView.setParams(payload)` 传入初始状态、`send("chat", payload)` 下发完整
-  聊天快照，NSH 用 `List` + `maintainVisibleContentPosition` 自动跟随流式输出；卡片操作经 `host.call("chat.action")`
-  回传宿主。NSH 产物更新：`cd nsh-dynamic && nsh check && nsh test && nsh build`，再把 `.nsh/out` 下的
+  聊天快照。每个 ` ```nsh ` 分段由宿主原生组件 `IntelligentUiComponent` 创建独立嵌套 `NshView`（独立 QuickJS-ng VM），
+  仅授予 `ui.action` / `ui.size` host 能力并限制资源；`ui.action` 回传 `AgentViewModel` 生成系统提示消息。
+  NSH 产物更新：`cd nsh-dynamic && nsh check && nsh test && nsh build`，再把 `.nsh/out` 下的
   `app.json`、`bundle.js`、`bundle.js.map`、`bundle.nshc`、`capabilities.json` 复制到 `android/app/src/main/assets/nsh/`。
 - **供应商设置**：`ProviderSettingsRepositoryImpl` 以 DataStore 为 SSOT，读取失败降级默认配置并记日志；
   `SaveProviderSettingsUseCase` 是 Feature 私有纯 Kotlin 规则；设置页入口在「其他 → 供应商设置」。
@@ -84,7 +91,7 @@
 - `.github/pull_request_template.md`：REV-001～020 逐项留痕。
 - `config/detekt/detekt.yml`：Detekt 规则。
 - `.github/workflows/ci.yml`：PR / Nightly（定时+模拟器）/ Release（tag）三层门禁。
-- ADR 位于 `docs/adr/`；关键决策见 `0013-jasmine-agent-loop.md`（取代 `0012-rapfi-engine.md`）、`0014-feature-agent-module.md`（Agent Loop 独立为 `:feature:agent`）与 `0015-nsh-chat-area.md`（聊天区域整体迁移到 NSH，输入框保留 Compose）。
+- ADR 位于 `docs/adr/`；关键决策见 `0013-jasmine-agent-loop.md`（取代 `0012-rapfi-engine.md`）、`0014-feature-agent-module.md`（Agent Loop 独立为 `:feature:agent`）、`0015-nsh-chat-area.md`（聊天区域整体迁移到 NSH，输入框保留 Compose）与 `0016-mixed-ui-streaming-protocol.md`（本地 Markdown + JSON + TSX 混合流式协议、TSX 编译器、嵌套 QuickJS 沙箱与动态组件运行时）。
 
 ## 测试分布
 

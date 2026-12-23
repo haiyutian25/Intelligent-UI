@@ -48,7 +48,10 @@ class ProviderSettingsRepositoryImpl @Inject constructor(
                     ?: ProviderConfig.DEFAULT_BASE_URL,
                 model = preferences[MODEL]?.takeIf { it.isNotBlank() }
                     ?: ProviderConfig.DEFAULT_MODEL,
-                systemPrompt = preferences[SYSTEM_PROMPT] ?: ProviderConfig.DEFAULT_SYSTEM_PROMPT,
+                systemPrompt = when (val stored = preferences[SYSTEM_PROMPT]) {
+                    null, ProviderConfig.LEGACY_DEFAULT_SYSTEM_PROMPT -> ProviderConfig.DEFAULT_SYSTEM_PROMPT
+                    else -> stored
+                },
             )
         }
         .stateIn(scope, SharingStarted.Eagerly, ProviderConfig())

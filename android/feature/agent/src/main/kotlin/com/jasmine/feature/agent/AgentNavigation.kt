@@ -17,7 +17,9 @@ fun AgentSlot(modifier: Modifier = Modifier) {
     AgentScreenContent(
         state = state,
         onSendMessage = { text -> viewModel.onEvent(AgentUiEvent.SendMessage(text)) },
-        onNshAction = { title -> viewModel.onEvent(AgentUiEvent.NshActionInvoked(title)) },
+        onUiAction = { blockId, action, payloadJson ->
+            viewModel.onEvent(AgentUiEvent.UiActionInvoked(blockId, action, payloadJson))
+        },
         modifier = modifier,
     )
 }

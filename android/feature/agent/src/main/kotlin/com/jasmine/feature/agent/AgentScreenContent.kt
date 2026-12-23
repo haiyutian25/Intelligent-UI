@@ -55,7 +55,7 @@ private const val TAG = "NshHost"
 internal fun AgentScreenContent(
     state: AgentUiState,
     onSendMessage: (String) -> Unit,
-    onNshAction: (String) -> Unit,
+    onUiAction: (String, String, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dark = state.appTheme.isDark(isSystemInDarkTheme())
@@ -78,7 +78,7 @@ internal fun AgentScreenContent(
     val payload = state.toNshChatPayload(dark, palette) { error ->
         error.toAgentUiText().asString(context)
     }
-    val currentOnNshAction by rememberUpdatedState(onNshAction)
+    val currentOnUiAction by rememberUpdatedState(onUiAction)
     var input by remember { mutableStateOf("") }
 
     fun submit() {
@@ -105,20 +105,15 @@ internal fun AgentScreenContent(
                     NshView(ctx).apply {
                         setErrorListener { message -> Log.e(TAG, message) }
                         setLimits(128, 0, 10_000, 2_000, 50_000)
-                        // 最小权限：仅允许回传 chat.action，不授予网络/文件能力
-                        setGrantedCapabilities("""{"host":["chat.action"]}""")
-                        setParams(payload)
-                        handle("chat.action") { data, reply ->
-                            val title = ((data as? Map<*, *>)?.get("title") as? String) ?: "操作"
-                            Toast.makeText(ctx, "宿主收到 NSH 调用：$title", Toast.LENGTH_SHORT).show()
-                            currentOnNshAction(title)
-                            reply.resolve(
-                                mapOf(
-                                    "ok" to true,
-                                    "message" to "宿主已收到「$title」",
-                                ),
-                            )
+                        // 外层聊天壳层只负责 Markdown/JSON 与布局；动态界面由独立的 intelligent-ui 组件承载
+                        setGrantedCapabilities("""{"host":[]}""")
+                        registerComponent("intelligent-ui") { componentContext ->
+                            IntelligentUiComponent(componentContext) { blockId, action, payloadJson ->
+                                Toast.makeText(ctx, "动态界面动作：$action", Toast.LENGTH_SHORT).show()
+                                currentOnUiAction(blockId, action, payloadJson)
+                            }
                         }
+                        setParams(payload)
                         val loaded = loadAssetBundle("nsh")
                         Log.i(TAG, "NshChat load: loaded=$loaded")
                     }

@@ -4,27 +4,15 @@ import com.jasmine.core.common.AppError
 
 internal enum class ChatRole { USER, ASSISTANT }
 
-internal data class ChatMetric(
-    val label: String,
-    val value: String,
-    val hint: String,
-)
-
-/** 宿主传给 NSH 的动态界面数据；NSH 只负责按这份数据渲染。 */
-internal data class ChatSpec(
-    val title: String,
-    val subtitle: String,
-    val badge: String,
-    val metrics: List<ChatMetric>,
-    val chips: List<String>,
-    val actionLabel: String,
-)
-
+/**
+ * 聊天消息。assistant 的 [text] 保存模型原始输出（Markdown + JSON + ```nsh TSX 混合流），
+ * [segments] 是流式解析/编译后的展示分段；user 消息只使用 [text]。
+ */
 internal data class ChatMessage(
     val id: Long,
     val role: ChatRole,
     val text: String,
-    val spec: ChatSpec? = null,
+    val segments: List<ChatSegment> = emptyList(),
     /** 当前消息对应的错误；非空时标红显示，文案由 Feature Mapper 解析，且不进入模型上下文。 */
     val error: AppError? = null,
     /** 宿主回调等本地提示消息：展示在列表里，但不作为上下文发给模型。 */
@@ -33,37 +21,52 @@ internal data class ChatMessage(
     val isError: Boolean get() = error != null
 }
 
+/** assistant 消息中的一个混合内容分段；id 在整条消息流式更新过程中保持稳定。 */
+internal sealed interface ChatSegment {
+    val id: String
+    val complete: Boolean
+
+    data class Markdown(
+        override val id: String,
+        val text: String,
+    ) : ChatSegment {
+        override val complete: Boolean = true
+    }
+
+    data class Json(
+        override val id: String,
+        val text: String,
+        val pretty: String?,
+        val error: String?,
+        override val complete: Boolean,
+    ) : ChatSegment
+
+    data class Code(
+        override val id: String,
+        val language: String,
+        val text: String,
+        override val complete: Boolean,
+    ) : ChatSegment
+
+    data class Nsh(
+        override val id: String,
+        val source: String,
+        val js: String?,
+        val error: String?,
+        override val complete: Boolean,
+    ) : ChatSegment
+}
+
+internal const val WELCOME_TEXT =
+    "你好，我是茉莉。请先在右上角「设置」→「供应商设置」中填写 API Key，然后发消息开始对话。\n\n" +
+        "我可以在同一条回复里混合输出 Markdown、JSON 与 ```nsh 动态界面（卡片、进度、图表、表单等），直接在这里流式渲染。"
+
 /** 打开聊天主界面的欢迎消息；先提示去供应商设置填写 API Key。 */
 internal fun initialChatMessages(): List<ChatMessage> = listOf(
     ChatMessage(
         id = 1L,
         role = ChatRole.ASSISTANT,
-        text = "你好，我是基础 Agent Loop。请先在右上角「设置」→「供应商设置」中填写 API Key，然后在这里发消息开始对话。",
-        spec = ChatSpec(
-            title = "Intelligent UI",
-            subtitle = "Agent Loop · NSH 聊天区域 · Compose 输入框",
-            badge = "NSH 动态 UI",
-            metrics = listOf(
-                ChatMetric("聊天区域", "NSH", "消息列表与卡片"),
-                ChatMetric("输入框", "Compose", "底部发送栏"),
-                ChatMetric("通道", "host", "双向 JSON"),
-            ),
-            chips = listOf("基础 Agent Loop", "多轮上下文", "点击回传宿主"),
-            actionLabel = "查看详情",
-        ),
+        text = WELCOME_TEXT,
+        segments = listOf(ChatSegment.Markdown(id = "m1-b0", text = WELCOME_TEXT)),
     ),
-)
-
-/** 一轮真实模型回复对应的动态卡片：数据来自本次请求结果，由 NSH 负责渲染。 */
-internal fun buildReplySpec(model: String, reply: String, elapsedMs: Long): ChatSpec = ChatSpec(
-    title = "AI 回复 · 动态界面",
-    subtitle = "由 ${model.ifBlank { "模型" }} 生成，NSH 负责渲染",
-    badge = "NSH 动态 UI",
-    metrics = listOf(
-        ChatMetric("模型", model.ifBlank { "—" }, "DeepSeek"),
-        ChatMetric("耗时", "${elapsedMs} ms", "本轮请求"),
-        ChatMetric("回复", "${reply.length} 字", "模型输出"),
-    ),
-    chips = listOf("Agent Loop", "多轮上下文", "DeepSeek API", "主题同步"),
-    actionLabel = "查看详情",
 )

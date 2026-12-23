@@ -8,7 +8,6 @@ import com.jasmine.domain.repository.ProviderSettingsRepository
 import com.jasmine.domain.repository.UiPreferencesRepository
 import com.jasmine.feature.agent.chat.ChatMessage
 import com.jasmine.feature.agent.chat.ChatRole
-import com.jasmine.feature.agent.chat.buildReplySpec
 import com.jasmine.feature.agent.chat.toAgentHistory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,7 +45,7 @@ internal class AgentViewModel @Inject constructor(
     fun onEvent(event: AgentUiEvent) {
         when (event) {
             is AgentUiEvent.SendMessage -> sendMessage(event.text)
-            is AgentUiEvent.NshActionInvoked -> addActionMessage(event.title)
+            is AgentUiEvent.UiActionInvoked -> addActionMessage(event)
         }
     }
 
@@ -61,7 +60,6 @@ internal class AgentViewModel @Inject constructor(
         val history = (state.messages + userMessage).toAgentHistory()
         val config = providerSettingsRepository.config.value
         val assistantId = chatIds.getAndIncrement()
-        val startedAt = System.nanoTime()
         viewModelScope.launch {
             try {
                 dispatch(
@@ -69,22 +67,13 @@ internal class AgentViewModel @Inject constructor(
                         ChatMessage(id = assistantId, role = ChatRole.ASSISTANT, text = ""),
                     ),
                 )
-                when (
-                    val result = agentLoop.runTurn(config, history) { delta ->
-                        if (delta.isNotEmpty()) {
-                            dispatch(AgentMutation.ChatMessageDelta(assistantId, delta))
-                        }
+                when (val result = agentLoop.runTurn(config, history) { delta ->
+                    if (delta.isNotEmpty()) {
+                        dispatch(AgentMutation.ChatMessageDelta(assistantId, delta))
                     }
-                ) {
+                }) {
                     is AppResult.Success -> {
-                        val elapsedMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L)
-                        dispatch(
-                            AgentMutation.ChatReplyCompleted(
-                                id = assistantId,
-                                text = result.data,
-                                spec = buildReplySpec(config.model, result.data, elapsedMs),
-                            ),
-                        )
+                        dispatch(AgentMutation.ChatReplyCompleted(id = assistantId, text = result.data))
                     }
 
                     is AppResult.Failure -> {
@@ -97,13 +86,14 @@ internal class AgentViewModel @Inject constructor(
         }
     }
 
-    private fun addActionMessage(title: String) {
+    private fun addActionMessage(event: AgentUiEvent.UiActionInvoked) {
+        val detail = event.payloadJson?.takeIf { it.isNotBlank() }?.let { "\n\npayload：`$it`" }.orEmpty()
         dispatch(
             AgentMutation.ChatMessageAdded(
                 ChatMessage(
                     id = chatIds.getAndIncrement(),
                     role = ChatRole.ASSISTANT,
-                    text = "宿主收到 NSH 的操作回调「$title」，说明双向 host 通道正常。",
+                    text = "动态界面触发了动作 **${event.action.ifBlank { "未命名动作" }}**（界面：`${event.blockId}`）。$detail",
                     isSystemNote = true,
                 ),
             ),

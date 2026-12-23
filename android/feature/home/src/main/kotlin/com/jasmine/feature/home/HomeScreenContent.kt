@@ -15,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -52,48 +54,54 @@ internal fun HomeScreenContent(
     onDismissError: () -> Unit,
     onSaveProvider: (ProviderConfig) -> Unit = {},
 ) {
-    if (state.isSettingsOpen) {
-        SettingsRoute(
-            state = state,
-            onBack = onDismissSettings,
-            onSelectNavigationStyle = onSelectNavigationStyle,
-            onSelectAppTheme = onSelectAppTheme,
-            onSelectAppLanguage = onSelectAppLanguage,
-            onCheckForUpdate = onCheckForUpdate,
-            onDownloadUpdate = onDownloadUpdate,
-            onCancelUpdateDownload = onCancelUpdateDownload,
-            onInstallUpdate = onInstallUpdate,
-            provider = state.provider,
-            onSaveProvider = onSaveProvider,
-        )
-        return
-    }
-
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     Box(Modifier.fillMaxSize()) {
-        // 聊天由 :app 注入的独立 :feature:agent slot 渲染；Home 不依赖 Agent Feature
+        // 聊天由 :app 注入的独立 :feature:agent slot 渲染；Home 不依赖 Agent Feature。
+        // 设置页覆盖在聊天之上而不卸载聊天区域，避免返回时 NSH 动态界面状态被重置。
         agentSlot(Modifier.fillMaxSize())
 
-        FloatingTopBar(
-            items = listOf(
-                FloatingActionItem(
-                    id = "settings",
-                    contentDescription = stringResource(R.string.settings_title),
-                    icon = Icons.Filled.Settings,
-                    onClick = onOpenSettings,
-                ),
-            ),
-            modifier = Modifier.align(Alignment.TopEnd),
-            style = surfaceFloatingStyle(),
-        )
-
-        state.error?.let { error ->
-            ErrorBanner(
-                message = error.toHomeUiText().asString(context),
-                onDismiss = onDismissError,
-                modifier = Modifier.align(Alignment.BottomCenter),
+        if (state.isSettingsOpen) {
+            SettingsRoute(
+                state = state,
+                onBack = onDismissSettings,
+                onSelectNavigationStyle = onSelectNavigationStyle,
+                onSelectAppTheme = onSelectAppTheme,
+                onSelectAppLanguage = onSelectAppLanguage,
+                onCheckForUpdate = onCheckForUpdate,
+                onDownloadUpdate = onDownloadUpdate,
+                onCancelUpdateDownload = onCancelUpdateDownload,
+                onInstallUpdate = onInstallUpdate,
+                provider = state.provider,
+                onSaveProvider = onSaveProvider,
             )
+        } else {
+            FloatingTopBar(
+                items = listOf(
+                    FloatingActionItem(
+                        id = "settings",
+                        contentDescription = stringResource(R.string.settings_title),
+                        icon = Icons.Filled.Settings,
+                        onClick = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            onOpenSettings()
+                        },
+                    ),
+                ),
+                modifier = Modifier.align(Alignment.TopEnd),
+                style = surfaceFloatingStyle(),
+            )
+
+            state.error?.let { error ->
+                ErrorBanner(
+                    message = error.toHomeUiText().asString(context),
+                    onDismiss = onDismissError,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         }
     }
 }

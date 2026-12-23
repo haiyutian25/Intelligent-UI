@@ -1,47 +1,49 @@
 import { expect, open, test } from "nsh/test";
 
-const SPEC = {
-  title: "回复卡片",
-  subtitle: "副标题",
-  badge: "NSH",
-  metrics: [{ label: "模型", value: "deepseek-flash", hint: "DeepSeek" }],
-  chips: ["Agent Loop"],
-  actionLabel: "查看详情",
-};
-
-function message(id: string, role: "user" | "assistant", text: string, spec: unknown = null) {
-  return { id, role, text, isSystemNote: false, spec };
+function message(id: string, role: "user" | "assistant", text: string, segments: unknown[] = [], extra: Record<string, unknown> = {}) {
+  return { id, role, text, isSystemNote: false, segments, ...extra };
 }
 
-test("renders the chat list from host params and follows host updates", async () => {
-  const app = await open("./App.tsx", {
-    host: {
-      params: {
-        dark: false,
-        busy: false,
-        messages: [
-          message("1", "user", "hi"),
-          message("2", "assistant", "你好", SPEC),
-        ],
+const INITIAL = {
+  dark: false,
+  busy: false,
+  messages: [
+    message("1", "user", "hi"),
+    message("2", "assistant", "# 今日总结\n正文 **加粗**\n\n- 项目一", [
+      { id: "m2-b0", type: "markdown", text: "# 今日总结\n正文 **加粗**\n\n- 项目一", complete: true },
+      {
+        id: "m2-b1",
+        type: "json",
+        text: '{"total":25}',
+        pretty: '{\n  "total": 25\n}',
+        complete: true,
       },
-      handlers: {
-        "chat.action": { ok: true, message: "宿主已收到「查看详情」" },
-      },
-    },
-  });
+    ]),
+  ],
+};
 
-  expect(app.texts()).toContain("hi");
-  expect(app.texts()).toContain("你好");
-  expect(app.texts()).toContain("回复卡片");
-  expect(app.texts()).toContain("deepseek-flash");
+test("renders mixed markdown and json from host payload", async () => {
+  const app = await open("./App.tsx", { host: { params: INITIAL } });
+  const texts = app.texts();
+  console.log("TEXTS", JSON.stringify(texts));
+  expect(texts).toContain("hi");
+  expect(texts).toContain("今日总结");
+  expect(texts.some((text) => text.includes("正文"))).toBe(true);
+  expect(texts.some((text) => text.includes("加粗"))).toBe(true);
+  expect(texts.some((text) => text.includes("项目一"))).toBe(true);
+  expect(texts.some((text) => text.includes("total"))).toBe(true);
+  expect(texts).toContain("有效 JSON");
+});
+
+test("shows typing and placeholder while streaming, and renders compile errors", async () => {
+  const app = await open("./App.tsx", { host: { params: INITIAL } });
 
   await app.host.send("chat", {
     dark: false,
     busy: true,
     messages: [
       message("1", "user", "hi"),
-      message("2", "assistant", "你好", SPEC),
-      message("3", "assistant", ""),
+      message("2", "assistant", "", []),
     ],
   });
   expect(app.texts()).toContain("模型正在回复…");
@@ -51,16 +53,24 @@ test("renders the chat list from host params and follows host updates", async ()
     busy: true,
     messages: [
       message("1", "user", "hi"),
-      message("2", "assistant", "你好", SPEC),
-      message("3", "assistant", "流式内容"),
+      message("2", "assistant", "```nsh\n<Card", [
+        { id: "m2-b0", type: "nsh", source: "<Card", complete: false },
+      ]),
     ],
   });
-  expect(app.texts()).toContain("流式内容");
+  expect(app.texts()).toContain("正在编译动态界面…");
   expect(app.texts()).not.toContain("模型正在回复…");
 
-  await app.press("text:查看详情");
-  expect(app.texts()).toContain("宿主已收到「查看详情」");
-  expect(app.host.calls()).toEqual([
-    { name: "chat.action", data: { title: "回复卡片", action: "查看详情" } },
-  ]);
+  await app.host.send("chat", {
+    dark: false,
+    busy: false,
+    messages: [
+      message("1", "user", "hi"),
+      message("2", "assistant", "```nsh\n<Card>\n```", [
+        { id: "m2-b0", type: "nsh", source: "<Card>", error: "标签 <Card> 尚未闭合", complete: true },
+      ]),
+    ],
+  });
+  expect(app.texts()).toContain("动态界面编译失败");
+  expect(app.texts().some((text) => text.includes("尚未闭合"))).toBe(true);
 });
