@@ -41,11 +41,11 @@ internal fun initialChatMessages(): List<ChatMessage> = listOf(
         text = "你好，我是基础 Agent Loop。请先在右上角「设置」→「供应商设置」中填写 API Key，然后在这里发消息开始对话。",
         spec = ChatSpec(
             title = "Intelligent UI",
-            subtitle = "Compose 宿主 · Agent Loop · NSH 动态区域",
+            subtitle = "Agent Loop · NSH 聊天区域 · Compose 输入框",
             badge = "NSH 动态 UI",
             metrics = listOf(
-                ChatMetric("宿主", "Compose", "框架与聊天列表"),
-                ChatMetric("渲染", "NSH", "动态卡片"),
+                ChatMetric("聊天区域", "NSH", "消息列表与卡片"),
+                ChatMetric("输入框", "Compose", "底部发送栏"),
                 ChatMetric("通道", "host", "双向 JSON"),
             ),
             chips = listOf("基础 Agent Loop", "多轮上下文", "点击回传宿主"),

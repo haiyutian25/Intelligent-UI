@@ -23,7 +23,7 @@
 ```
 :app                 组合根、AppViewModel、AppNavigation、启动动画与唯一 @ApplicationScope
 :feature:home        宿主页面：设置页、供应商设置编辑、更新、底部悬浮导航（不依赖 Agent）
-:feature:agent       独立 Agent Loop 功能模块：AgentLoop 网络调用/重试、AgentViewModel、聊天 UI 与 NSH 动态卡片
+:feature:agent       独立 Agent Loop 功能模块：AgentLoop 网络调用/重试、AgentViewModel、输入框（Compose）与 NSH 聊天区域
 :domain              纯 Kotlin：ProviderConfig、Repository 接口、更新/会话契约
 :data                Repository 实现、DataStore、Room、outbox、Worker、错误映射
 :core:common         AppResult / AppError / safeCall / asAppResult / 重订阅策略 / 限定符
@@ -56,9 +56,15 @@
 
 ## 业务与架构要点
 
-- **Agent Loop（独立 Feature）**：`feature/agent/.../AgentLoop.kt` 以 SSE（`stream=true`）以 SSE（`stream=true`）调 `<baseUrl>/chat/completions`，把 system prompt + 多轮历史发给模型；
+- **Agent Loop（独立 Feature）**：`feature/agent/.../AgentLoop.kt` 以 SSE（`stream=true`）调 `<baseUrl>/chat/completions`，把 system prompt + 多轮历史发给模型；
   空回复追加「请给出回答。」重试最多 3 轮；通过 `@IoDispatcher` 切 IO 线程。`AgentViewModel`、`AgentScreenContent`、
   `AgentUiState` 与聊天模型都在 `:feature:agent`，对外只公开 `AgentSlot(modifier)`。
+- **NSH 聊天区域**：中间整个聊天区域（消息列表、用户气泡、流式纯文本回复、错误提示与动态回复卡片）由
+  `nsh-dynamic/App.tsx` 构建进 `app/src/main/assets/nsh/`，经单个 `NshView` 渲染；底部输入框、发送按钮与主题仍由
+  Jetpack Compose 负责。Compose 通过 `NshView.setParams(payload)` 传入初始状态、`send("chat", payload)` 下发完整
+  聊天快照，NSH 用 `List` + `maintainVisibleContentPosition` 自动跟随流式输出；卡片操作经 `host.call("chat.action")`
+  回传宿主。NSH 产物更新：`cd nsh-dynamic && nsh check && nsh test && nsh build`，再把 `.nsh/out` 下的
+  `app.json`、`bundle.js`、`bundle.js.map`、`bundle.nshc`、`capabilities.json` 复制到 `android/app/src/main/assets/nsh/`。
 - **供应商设置**：`ProviderSettingsRepositoryImpl` 以 DataStore 为 SSOT，读取失败降级默认配置并记日志；
   `SaveProviderSettingsUseCase` 是 Feature 私有纯 Kotlin 规则；设置页入口在「其他 → 供应商设置」。
 - **UDF**：`HomeViewModel` 管理设置/更新状态；`AgentViewModel` 管理 `AgentUiState`，各自经 `writeState` / `dispatch` 原子更新；
@@ -78,7 +84,7 @@
 - `.github/pull_request_template.md`：REV-001～020 逐项留痕。
 - `config/detekt/detekt.yml`：Detekt 规则。
 - `.github/workflows/ci.yml`：PR / Nightly（定时+模拟器）/ Release（tag）三层门禁。
-- ADR 位于 `docs/adr/`；关键决策见 `0013-jasmine-agent-loop.md`（取代 `0012-rapfi-engine.md`）与 `0014-feature-agent-module.md`（Agent Loop 独立为 `:feature:agent`）。
+- ADR 位于 `docs/adr/`；关键决策见 `0013-jasmine-agent-loop.md`（取代 `0012-rapfi-engine.md`）、`0014-feature-agent-module.md`（Agent Loop 独立为 `:feature:agent`）与 `0015-nsh-chat-area.md`（聊天区域整体迁移到 NSH，输入框保留 Compose）。
 
 ## 测试分布
 

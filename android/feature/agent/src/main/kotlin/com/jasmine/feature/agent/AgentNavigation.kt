@@ -8,7 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Agent Feature 唯一公开的 UI 入口（slot）：由 `:app` 嵌入宿主页面，
- * 内部持有自己的 ViewModel、Agent Loop 与 NSH 动态卡片。
+ * 内部持有自己的 ViewModel、Agent Loop 与 NSH 聊天区域。
  */
 @Composable
 fun AgentSlot(modifier: Modifier = Modifier) {
