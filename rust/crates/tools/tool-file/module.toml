@@ -1,0 +1,14 @@
+id = "tool-file"
+version = "0.1.0"
+kind = "tool"
+description = "沙箱只读文件工具：读取沙箱根目录内的文本文件"
+permissions = ["fs.sandbox.read"]
+
+[[prompts]]
+section = "policy"
+text = "文件工具只能访问沙箱根目录内的文件，禁止访问沙箱之外的路径；默认组合为只读能力，不得尝试写入。"
+
+[[tools]]
+name = "read_file"
+description = "读取沙箱根目录内指定相对路径的文本文件（UTF-8），返回文件内容。"
+parameters = { type = "object", properties = { path = { type = "string", description = "相对于沙箱根目录的文件路径，不能包含 .. 或使用绝对路径" } }, required = ["path"], additionalProperties = false }

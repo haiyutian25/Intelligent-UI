@@ -3,6 +3,7 @@ build/
 **/build/
 dist/
 **/dist/
+/rust/target/
 
 # ---- Gradle / Kotlin ----
 .gradle/

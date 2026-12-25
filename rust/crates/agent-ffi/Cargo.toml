@@ -1,0 +1,29 @@
+[package]
+name = "agent-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["loop-react", "tool-file", "model-openai"]
+loop-react = ["dep:loop-react"]
+tool-file = ["dep:tool-file"]
+tool-http = ["dep:tool-http"]
+model-openai = []
+
+[dependencies]
+agent-core = { workspace = true }
+agent-runtime = { workspace = true }
+agent-llm = { workspace = true }
+uniffi = { workspace = true }
+loop-react = { workspace = true, optional = true }
+tool-file = { workspace = true, optional = true }
+tool-http = { workspace = true, optional = true }
+
+[build-dependencies]
+agent-core = { workspace = true }
+agent-assembler = { workspace = true }
+toml = { workspace = true }

@@ -1,0 +1,12 @@
+[package]
+name = "agent-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+agent-core = { workspace = true }
+agent-llm = { workspace = true }
+rustls = { workspace = true }
+ureq = { workspace = true }
+url = "2"

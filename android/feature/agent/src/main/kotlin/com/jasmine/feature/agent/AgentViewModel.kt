@@ -3,12 +3,11 @@ package com.jasmine.feature.agent
 import androidx.annotation.MainThread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.jasmine.core.common.AppResult
+import com.jasmine.core.common.AppError
 import com.jasmine.domain.repository.ProviderSettingsRepository
 import com.jasmine.domain.repository.UiPreferencesRepository
 import com.jasmine.feature.agent.chat.ChatMessage
 import com.jasmine.feature.agent.chat.ChatRole
-import com.jasmine.feature.agent.chat.toAgentHistory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,19 +18,23 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 /**
- * Agent Feature 的 ViewModel：只做事件协调与状态映射，
- * Agent Loop 调用与供应商配置读取分别来自 [AgentLoop] / [ProviderSettingsRepository]。
+ * Agent ViewModel：由装配好的 Rust 运行时（UniFFI）驱动会话，
+ * 流式文本、工具调用与工具结果统一映射进现有聊天消息分段模型，
+ * 继续复用 NSH 聊天界面的 Markdown/JSON/```nsh 渲染能力。
  */
 @HiltViewModel
 internal class AgentViewModel @Inject constructor(
     private val providerSettingsRepository: ProviderSettingsRepository,
     private val uiPreferencesRepository: UiPreferencesRepository,
-    private val agentLoop: AgentLoop,
+    private val runtimeGateway: AgentRuntimeGateway,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AgentUiState())
     val uiState: StateFlow<AgentUiState> = _uiState.asStateFlow()
 
     private val chatIds = AtomicLong(2L)
+
+    @Volatile
+    private var sessionHandle: AgentSessionHandle? = null
 
     init {
         viewModelScope.launch {
@@ -44,12 +47,13 @@ internal class AgentViewModel @Inject constructor(
     @MainThread
     fun onEvent(event: AgentUiEvent) {
         when (event) {
-            is AgentUiEvent.SendMessage -> sendMessage(event.text)
+            is AgentUiEvent.SendMessage -> sendMessage(event.text, event.sandboxRoot)
             is AgentUiEvent.UiActionInvoked -> addActionMessage(event)
+            AgentUiEvent.CancelReply -> cancelReply()
         }
     }
 
-    private fun sendMessage(raw: String) {
+    private fun sendMessage(raw: String, sandboxRoot: String) {
         val text = raw.trim()
         val state = uiState.value
         if (text.isBlank() || state.busy) return
@@ -57,46 +61,80 @@ internal class AgentViewModel @Inject constructor(
         dispatch(AgentMutation.ChatMessageAdded(userMessage))
         dispatch(AgentMutation.ChatBusyChanged(true))
 
-        val history = (state.messages + userMessage).toAgentHistory()
-        val config = providerSettingsRepository.config.value
         val assistantId = chatIds.getAndIncrement()
-        viewModelScope.launch {
-            try {
+        dispatch(
+            AgentMutation.ChatMessageAdded(
+                ChatMessage(id = assistantId, role = ChatRole.ASSISTANT, text = ""),
+            ),
+        )
+        val config = providerSettingsRepository.config.value
+        val textBuilder = StringBuilder()
+        fun append(delta: String) {
+            if (delta.isEmpty()) return
+            textBuilder.append(delta)
+            dispatch(AgentMutation.ChatMessageDelta(assistantId, delta))
+        }
+        val listener = object : AgentSessionListener {
+            override fun onTextDelta(text: String) {
+                append(text)
+            }
+
+            override fun onToolCall(name: String, arguments: String) {
+                append(toolCallBlock(name, arguments))
+            }
+
+            override fun onToolResult(
+                name: String,
+                output: String,
+                truncated: Boolean,
+                isError: Boolean,
+            ) {
+                append(toolResultBlock(name, output, truncated, isError))
+            }
+
+            override fun onError(code: String, message: String) {
                 dispatch(
-                    AgentMutation.ChatMessageAdded(
-                        ChatMessage(id = assistantId, role = ChatRole.ASSISTANT, text = ""),
+                    AgentMutation.ChatReplyFailed(
+                        id = assistantId,
+                        error = AppError.Business(code, message),
                     ),
                 )
-                val pending = StringBuilder()
-                var lastFlush = 0L
-                when (val result = agentLoop.runTurn(config, history) { delta ->
-                    if (delta.isNotEmpty()) {
-                        pending.append(delta)
-                        val now = System.nanoTime()
-                        if (now - lastFlush >= STREAM_FLUSH_INTERVAL_NS) {
-                            val chunk = pending.toString()
-                            pending.setLength(0)
-                            lastFlush = now
-                            dispatch(AgentMutation.ChatMessageDelta(assistantId, chunk))
-                        }
-                    }
-                }) {
-                    is AppResult.Success -> {
-                        dispatch(AgentMutation.ChatReplyCompleted(id = assistantId, text = result.data))
-                    }
+            }
 
-                    is AppResult.Failure -> {
-                        if (pending.isNotEmpty()) {
-                            dispatch(AgentMutation.ChatMessageDelta(assistantId, pending.toString()))
-                            pending.setLength(0)
-                        }
-                        dispatch(AgentMutation.ChatReplyFailed(id = assistantId, error = result.error))
-                    }
-                }
-            } finally {
+            override fun onFinished() {
+                sessionHandle = null
+                dispatch(AgentMutation.ChatReplyCompleted(id = assistantId, text = textBuilder.toString()))
                 dispatch(AgentMutation.ChatBusyChanged(false))
             }
         }
+
+        val request = AgentSessionRequest(
+            prompt = text,
+            apiKey = config.apiKey.trim(),
+            endpoint = chatCompletionsUrl(config.baseUrl),
+            model = config.model.trim(),
+            sandboxRoot = sandboxRoot.ifBlank { null },
+        )
+        when (val start = runtimeGateway.startSession(request, listener)) {
+            is AgentSessionStart.Started -> {
+                sessionHandle = start.handle
+            }
+
+            is AgentSessionStart.Failed -> {
+                sessionHandle = null
+                dispatch(
+                    AgentMutation.ChatReplyFailed(
+                        id = assistantId,
+                        error = AppError.Business(start.code, start.message),
+                    ),
+                )
+                dispatch(AgentMutation.ChatBusyChanged(false))
+            }
+        }
+    }
+
+    private fun cancelReply() {
+        sessionHandle?.cancel()
     }
 
     private fun addActionMessage(event: AgentUiEvent.UiActionInvoked) {
@@ -121,8 +159,19 @@ internal class AgentViewModel @Inject constructor(
         writeState { AgentReducer.reduce(it, mutation) }
     }
 
-    private companion object {
-        /** 流式增量合并间隔：约 16 帧/秒刷新 UI，避免每个 token 都触发重组与编译。 */
-        const val STREAM_FLUSH_INTERVAL_NS = 60_000_000L
+    private fun toolCallBlock(name: String, arguments: String): String =
+        "\n\n**工具调用 · $name**\n\n```json\n${arguments.ifBlank { "{}" }}\n```\n\n"
+
+    private fun toolResultBlock(
+        name: String,
+        output: String,
+        truncated: Boolean,
+        isError: Boolean,
+    ): String {
+        val flags = buildString {
+            if (isError) append("（错误）")
+            if (truncated) append("（已截断）")
+        }
+        return "\n\n**工具结果 · $name**$flags\n\n```\n$output\n```\n\n"
     }
 }

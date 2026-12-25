@@ -53,6 +53,7 @@ internal fun HomeScreenContent(
     onInstallUpdate: (String) -> Unit,
     onDismissError: () -> Unit,
     onSaveProvider: (ProviderConfig) -> Unit = {},
+    onOpenAgentPreview: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -76,6 +77,7 @@ internal fun HomeScreenContent(
                 onInstallUpdate = onInstallUpdate,
                 provider = state.provider,
                 onSaveProvider = onSaveProvider,
+                onOpenAgentPreview = onOpenAgentPreview,
             )
         } else {
             FloatingTopBar(

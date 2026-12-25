@@ -1,0 +1,14 @@
+id = "tool-http"
+version = "0.1.0"
+kind = "tool"
+description = "受控 HTTP GET 工具：经运行时受控网络执行器访问外部 URL（可选模块，默认不进 preset）"
+permissions = ["net.domain:*"]
+
+[[prompts]]
+section = "policy"
+text = "网络工具只用于获取明确的公开信息；每次请求（包括重定向目标）都会由受控网络执行器重新推导并校验域名能力，越权请求会被拒绝。"
+
+[[tools]]
+name = "http_get"
+description = "向指定 URL 发起 HTTP GET 请求，返回状态码与响应正文（正文超过 200000 字符时截断）。"
+parameters = { type = "object", properties = { url = { type = "string", description = "以 http:// 或 https:// 开头的完整 URL" } }, required = ["url"], additionalProperties = false }

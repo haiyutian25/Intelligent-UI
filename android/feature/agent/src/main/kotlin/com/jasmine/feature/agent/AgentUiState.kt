@@ -14,12 +14,14 @@ internal data class AgentUiState(
 )
 
 internal sealed interface AgentUiEvent {
-    data class SendMessage(val text: String) : AgentUiEvent
+    data class SendMessage(val text: String, val sandboxRoot: String = "") : AgentUiEvent
     data class UiActionInvoked(
         val blockId: String,
         val action: String,
         val payloadJson: String? = null,
     ) : AgentUiEvent
+
+    data object CancelReply : AgentUiEvent
 }
 
 internal sealed interface AgentMutation {

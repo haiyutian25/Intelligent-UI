@@ -45,6 +45,8 @@
     <string name="settings_update_progress_unknown">已下载 %1$.1f MB</string>
     <string name="settings_back">返回</string>
     <string name="settings_provider">供应商设置</string>
+    <string name="settings_agent_preview">装配预览</string>
+    <string name="settings_agent_preview_trailing">查看装配产物</string>
     <string name="settings_provider_unconfigured">未配置</string>
     <string name="settings_provider_desc">配置基础 Agent Loop 使用的模型供应商，兼容 OpenAI Chat Completions 接口。</string>
     <string name="settings_provider_api_key">API Key</string>

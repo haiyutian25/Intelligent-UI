@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,7 +60,7 @@ private const val TAG = "NshHost"
  * Agent Feature 的聊天内容（供 :app 通过 agentSlot 嵌入）：
  * 中间的整个聊天区域由 NSH（NshView）渲染，底部输入框、主题与发送动作留在 Jetpack Compose。
  *
- * 对话由本模块的 AgentViewModel + AgentLoop 驱动；顶部悬浮按钮、底部悬浮导航、
+ * 对话由本模块的 AgentViewModel（装配好的 Rust 运行时）驱动；顶部悬浮按钮、底部悬浮导航、
  * 设置页与启动动画由宿主壳层负责，这里不接管。
  */
 @Composable
@@ -68,6 +69,7 @@ internal fun AgentScreenContent(
     onSendMessage: (String) -> Unit,
     onUiAction: (String, String, String?) -> Unit,
     modifier: Modifier = Modifier,
+    onCancelReply: () -> Unit = {},
 ) {
     val dark = state.appTheme.isDark(isSystemInDarkTheme())
     val context = LocalContext.current
@@ -216,17 +218,27 @@ internal fun AgentScreenContent(
                             },
                         )
                     }
-                    Button(
-                        onClick = { submit() },
-                        enabled = input.isNotBlank() && !state.busy,
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    ) {
-                        Text(text = if (state.busy) "回复中" else "发送", fontWeight = FontWeight.Medium)
+                    if (state.busy) {
+                        OutlinedButton(
+                            onClick = onCancelReply,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                        ) {
+                            Text(text = "停止", fontWeight = FontWeight.Medium)
+                        }
+                    } else {
+                        Button(
+                            onClick = { submit() },
+                            enabled = input.isNotBlank(),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                        ) {
+                            Text(text = "发送", fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }

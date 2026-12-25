@@ -137,6 +137,7 @@ internal fun SettingsRoute(
     onInstallUpdate: (String) -> Unit,
     provider: ProviderConfig = ProviderConfig(),
     onSaveProvider: (ProviderConfig) -> Unit = {},
+    onOpenAgentPreview: () -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.MENU) }
     // 子页面回菜单，菜单退出设置；系统返回键与悬浮按钮走同一条路径。
@@ -160,6 +161,7 @@ internal fun SettingsRoute(
                         onOpenUpdate = { page = SettingsPage.UPDATE },
                         onOpenAbout = { page = SettingsPage.ABOUT },
                         onOpenProvider = { page = SettingsPage.PROVIDER },
+                        onOpenAgentPreview = onOpenAgentPreview,
                     )
 
                     SettingsPage.LANGUAGE -> LanguagePage(
@@ -228,6 +230,7 @@ private fun SettingsMenuPage(
     onOpenUpdate: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenProvider: () -> Unit,
+    onOpenAgentPreview: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -265,6 +268,13 @@ private fun SettingsMenuPage(
 
             SettingsSectionLabel(text = stringResource(R.string.settings_section_other))
             SettingsGroup {
+                SettingsMenuRow(
+                    icon = LucideR.drawable.lucide_ic_blocks,
+                    title = stringResource(R.string.settings_agent_preview),
+                    trailing = stringResource(R.string.settings_agent_preview_trailing),
+                    onClick = onOpenAgentPreview,
+                )
+                SettingsGroupDivider()
                 SettingsMenuRow(
                     icon = LucideR.drawable.lucide_ic_key,
                     title = stringResource(R.string.settings_provider),

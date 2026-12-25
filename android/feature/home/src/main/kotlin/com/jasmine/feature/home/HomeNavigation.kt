@@ -16,10 +16,11 @@ data object HomeRoute
  */
 fun NavGraphBuilder.homeGraph(
     agentSlot: @Composable (Modifier) -> Unit,
+    agentPreviewSlot: @Composable (Modifier, () -> Unit) -> Unit = { _, _ -> },
 ) {
     composable<HomeRoute>(
         deepLinks = listOf(navDeepLink { uriPattern = HomeDeepLinks.PATTERN }),
     ) {
-        HomeScreen(agentSlot = agentSlot)
+        HomeScreen(agentSlot = agentSlot, agentPreviewSlot = agentPreviewSlot)
     }
 }

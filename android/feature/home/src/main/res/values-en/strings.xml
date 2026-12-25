@@ -44,6 +44,8 @@
     <string name="settings_update_progress_done">%1$d%% complete</string>
     <string name="settings_update_progress_unknown">%1$.1f MB downloaded</string>
     <string name="settings_provider">Provider settings</string>
+    <string name="settings_agent_preview">Assembly preview</string>
+    <string name="settings_agent_preview_trailing">View assembly</string>
     <string name="settings_provider_unconfigured">Not set</string>
     <string name="settings_provider_desc">Configure the model provider used by the basic Agent Loop. Works with any OpenAI-compatible Chat Completions endpoint.</string>
     <string name="settings_provider_api_key">API Key</string>

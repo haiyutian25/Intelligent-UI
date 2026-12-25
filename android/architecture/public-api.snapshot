@@ -121,6 +121,7 @@
 :domain:src/main/kotlin/com/jasmine/domain/usecase/SyncPendingItemsUseCase.kt: class SyncPendingItemsUseCase @Inject constructor( private val repository: ItemRepository, )
 :domain:src/main/kotlin/com/jasmine/domain/usecase/ToggleFavoriteUseCase.kt: class ToggleFavoriteUseCase @Inject constructor( private val repository: ItemRepository, private val syncScheduler: SyncScheduler, )
 :feature:agent:src/main/kotlin/com/jasmine/feature/agent/AgentNavigation.kt: fun AgentSlot(modifier: Modifier = Modifier)
+:feature:agent:src/main/kotlin/com/jasmine/feature/agent/AgentNavigation.kt: fun AgentPreviewSlot( modifier: Modifier = Modifier, onBack: () -> Unit = {}, )
 :feature:home:src/main/kotlin/com/jasmine/feature/home/HomeDeepLinks.kt: object HomeDeepLinks
 :feature:home:src/main/kotlin/com/jasmine/feature/home/HomeNavigation.kt: data object HomeRoute
-:feature:home:src/main/kotlin/com/jasmine/feature/home/HomeNavigation.kt: fun NavGraphBuilder.homeGraph( agentSlot: @Composable (Modifier) -> Unit, )
+:feature:home:src/main/kotlin/com/jasmine/feature/home/HomeNavigation.kt: fun NavGraphBuilder.homeGraph( agentSlot: @Composable (Modifier) -> Unit, agentPreviewSlot: @Composable (Modifier, () -> Unit) -> Unit = { _, _ -> }, )

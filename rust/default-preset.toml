@@ -1,0 +1,2 @@
+modules = ["loop-react", "model-openai", "tool-file"]
+description = "默认组合：ReAct 循环 + OpenAI 兼容模型 + 沙箱只读文件工具（权限最小化；模型凭据与端点由运行时配置提供）"

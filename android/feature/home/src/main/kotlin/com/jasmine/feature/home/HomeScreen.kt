@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import java.io.File
 @Composable
 internal fun HomeScreen(
     agentSlot: @Composable (Modifier) -> Unit,
+    agentPreviewSlot: @Composable (Modifier, () -> Unit) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -62,6 +64,7 @@ internal fun HomeScreen(
     }
 
     var navState by remember { mutableStateOf(FloatingNavState()) }
+    var agentPreviewOpen by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         HomeScreenContent(
@@ -80,6 +83,7 @@ internal fun HomeScreen(
             onInstallUpdate = { path -> viewModel.onEvent(HomeUiEvent.InstallUpdate(path)) },
             onDismissError = { viewModel.onEvent(HomeUiEvent.DismissError) },
             onSaveProvider = { config -> viewModel.onEvent(HomeUiEvent.SaveProvider(config)) },
+            onOpenAgentPreview = { agentPreviewOpen = true },
         )
 
         FloatingNav(
@@ -122,6 +126,10 @@ internal fun HomeScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (agentPreviewOpen) {
+            agentPreviewSlot(Modifier.fillMaxSize()) { agentPreviewOpen = false }
+        }
     }
 }
 

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
+import com.jasmine.feature.agent.AgentPreviewSlot
 import com.jasmine.feature.agent.AgentSlot
 import com.jasmine.feature.home.HomeRoute
 import com.jasmine.feature.home.homeGraph
@@ -27,6 +28,11 @@ internal fun AppNavigation(
     }
 
     NavHost(navController = navController, startDestination = HomeRoute) {
-        homeGraph(agentSlot = { modifier -> AgentSlot(modifier) })
+        homeGraph(
+            agentSlot = { modifier -> AgentSlot(modifier) },
+            agentPreviewSlot = { modifier, onBack ->
+                AgentPreviewSlot(modifier = modifier, onBack = onBack)
+            },
+        )
     }
 }
